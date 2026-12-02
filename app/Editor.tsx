@@ -186,6 +186,11 @@ const MIN_Z = 0.25;
 const MAX_Z = 3;
 /** how long the camera takes to reach a zoom or a fit asked for with a button or a key */
 const CAMERA_MS = 240;
+/** the screens the editor takes its phone shape on: a phone held either way up. Kept in step
+ *  with the skeleton's own breakpoint in globals.css */
+const PHONE_QUERY = "(max-width: 599px), (pointer: coarse) and (max-height: 499px)";
+/** narrower than this, only one side panel stands open at a time */
+const ONE_PANEL_BELOW = 1100;
 /** How quickly the view closes on the zoom a wheel asks for, as a time constant. A pinch on a
  *  trackpad arrives in many small steps and is followed closely; a wheel's notches are far
  *  apart and are smoothed over. */
@@ -649,6 +654,15 @@ export default function Editor({
    *  takes away the button that was pressed, so the focus is handed to its counterpart */
   const reopenRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLSpanElement>(null);
+  /* a tablet's width holds the canvas and one panel: opening one side folds the other away */
+  const panelsWas = useRef({ l: leftOpen, r: rightOpen });
+  useEffect(() => {
+    const was = panelsWas.current;
+    panelsWas.current = { l: leftOpen, r: rightOpen };
+    if (!leftOpen || !rightOpen || window.innerWidth >= ONE_PANEL_BELOW) return;
+    if (!was.l) setRightOpen(false);
+    else setLeftOpen(false);
+  }, [leftOpen, rightOpen]);
   const toggleRight = (open: boolean) => {
     setRightOpen(open);
     requestAnimationFrame(() => (open ? closeRef : reopenRef).current?.querySelector("button")?.focus({ preventScroll: true }));
@@ -973,11 +987,10 @@ export default function Editor({
     };
   }, []);
 
-  /* everyone works on phone screens; a phone gets one fixed screen and the select tool only */
+  /* everyone works on phone screens; a phone gets one fixed screen and the select tool only.
+     A tablet is not a phone: it gets the whole editor, held at its narrowest by the rule below */
   useEffect(() => {
-    const mq = window.matchMedia(
-      "(max-width: 840px), (pointer: coarse) and (max-width: 1024px)",
-    );
+    const mq = window.matchMedia(PHONE_QUERY);
     const apply = () => {
       const m = mq.matches;
       setIsMobile(m);
@@ -2167,7 +2180,8 @@ export default function Editor({
   };
 
   const onCanvasPointerDown = (e: React.PointerEvent) => {
-    if (mobileRef.current && e.pointerType === "touch") {
+    /* a finger on the empty canvas moves the view, as on any touch screen; a box is a mouse's */
+    if (e.pointerType === "touch") {
       e.preventDefault();
       clearSelection();
       startPan(e.clientX, e.clientY);

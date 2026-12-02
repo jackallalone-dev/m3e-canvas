@@ -100,6 +100,12 @@ body {
 .m3-tile .m3-star[style*="opacity: 1"] {
   opacity: 1;
 }
+/* a touch screen has no hover to show it on */
+@media (hover: none) {
+  .m3-tile .m3-star {
+    opacity: 1;
+  }
+}
 
 /* a button that changes M3 size grows into the new one: the box, the padding it keeps
    around its content and the type and icon inside it all travel together, over the same
@@ -398,7 +404,7 @@ input.m3-number {
   50% { opacity: 0.55; }
 }
 /* the same breakpoint the editor turns into its phone shape at: one screen, one pill */
-@media (max-width: 840px), (pointer: coarse) and (max-width: 1024px) {
+@media (max-width: 599px), (pointer: coarse) and (max-height: 499px) {
   .m3e-skel-left,
   .m3e-skel-right,
   .m3e-skel-desk {
