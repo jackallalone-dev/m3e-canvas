@@ -2286,6 +2286,41 @@ export function carriedBy(groups: Group[], targets: Set<string>, widths: Record<
   return out;
 }
 
+/** For the canvas: the parts a tap brings up -- a dialog, a menu, a sheet -- stay out of sight
+ *  until something they belong to is selected: the part itself, a part that opens it, or
+ *  anything put on it. Waking one wakes the part it sits on in turn, and selecting a part that
+ *  is brought up wakes whatever holds the part that opens it, so it is never seen out of place.
+ *  `items` are the parts to hide, `groups` the groups put on a hidden part. */
+export function dormantParts(groups: Group[], widths: Record<string, number>, selected: Iterable<string>): { items: Set<string>; groups: Set<string> } {
+  const all = groups.flatMap((g) => g.items);
+  const targets = shownParts(all);
+  if (!targets.size) return { items: new Set(), groups: new Set() };
+  const carried = carriedBy(groups, targets, widths);
+  const home = homesOf(groups);
+  const byId = new Map(all.map((it) => [it.id, it] as const));
+  const openers = new Map<string, string[]>();
+  for (const it of all) for (const t of shownParts([it])) openers.set(t, [...(openers.get(t) ?? []), it.id]);
+  const holderOf = (id: string) => carried.get(home.get(id) ?? "");
+  const awake = new Set<string>();
+  const wake = (t: string | undefined) => {
+    if (!t || !targets.has(t) || awake.has(t)) return;
+    awake.add(t);
+    wake(holderOf(t));
+    for (const o of openers.get(t) ?? []) wake(holderOf(o));
+  };
+  for (const id of selected) {
+    const it = byId.get(id);
+    if (!it) continue;
+    wake(id);
+    for (const t of shownParts([it])) wake(t);
+    wake(holderOf(id));
+  }
+  return {
+    items: new Set([...targets].filter((t) => !awake.has(t))),
+    groups: new Set([...carried].filter(([, t]) => !awake.has(t)).map(([g]) => g)),
+  };
+}
+
 /** the half of a split button a tap landed on: the words, or the arrow beside them */
 export const SPLIT_MAIN_SLOT = "main";
 /** the slot a split button's arrow segment carries: the label segment keeps the part's own action,

@@ -92,6 +92,7 @@ import {
   descendantsOf,
   nestOffset,
   paintOrder,
+  dormantParts,
   liftToTop,
   raiseDropped,
   type NewPartKind,
@@ -252,6 +253,8 @@ type Gesture =
       x1: number;
       y1: number;
       moved: boolean;
+      /** parts out of sight when the box began, which it does not pick up */
+      skip: Set<string>;
     }
   | {
       kind: "frame";
@@ -2198,6 +2201,12 @@ export default function Editor({
     e.preventDefault();
     window.getSelection()?.removeAllRanges();
     const pt = toWorld(e.clientX, e.clientY);
+    /* a dialog or sheet waiting for its button is not swept up by the box */
+    const asleep = dormantParts(groupsRef.current, widthsRef.current, e.shiftKey ? selectedIds : []);
+    const skip = new Set([
+      ...asleep.items,
+      ...groupsRef.current.filter((x) => asleep.groups.has(x.id)).flatMap((x) => x.items.map((it) => it.id)),
+    ]);
     const g: Gesture = {
       kind: "marquee",
       x0: pt.x,
@@ -2205,6 +2214,7 @@ export default function Editor({
       x1: pt.x,
       y1: pt.y,
       moved: false,
+      skip,
     };
     gestureRef.current = g;
     setGesture(g);
@@ -2444,7 +2454,7 @@ export default function Editor({
         const t = Math.min(g.y0, g.y1);
         const b = Math.max(g.y0, g.y1);
         const hit = itemRects()
-          .filter((it) => it.l < r && it.r > l && it.t < b && it.b > t)
+          .filter((it) => !g.skip.has(it.id) && it.l < r && it.r > l && it.t < b && it.b > t)
           .map((it) => it.id);
         setSelectedIds(hit);
       }
@@ -4168,9 +4178,21 @@ export default function Editor({
   );
   /* lifted first, then each group drawn on the container it is on */
   const drawOrder = paintOrder(liftToTop(groups, carriedIds), widths);
+  /* a dialog, menu or sheet that a button brings up stays out of sight, with what is put on it,
+   * until that button or the part itself is selected */
+  const asleep = useMemo(() => dormantParts(groups, widths, selectedIds), [groups, widths, selectedIds]);
+  const sleepStyle = (hide: boolean): React.CSSProperties => ({
+    opacity: hide ? 0 : 1,
+    visibility: hide ? "hidden" : "visible",
+    pointerEvents: hide ? "none" : undefined,
+    transition: "opacity 150ms, visibility 150ms",
+  });
 
   const renderGroup = (g: Group, ox: number, oy: number) => {
     const modalRail = modalRailOf(g);
+    /* the whole group sleeps when it is put on a sleeping part, or holds nothing but such parts */
+    const groupAsleep = asleep.groups.has(g.id) || (g.items.length > 0 && g.items.every((it) => asleep.items.has(it.id)));
+    const itemAsleep = (id: string) => !groupAsleep && asleep.items.has(id);
     if (g.free) {
       const instantG = instantRef.current.has(g.id);
       const allOn = g.items.every((it) => selectedSet.has(it.id));
@@ -4190,10 +4212,10 @@ export default function Editor({
           animate={{ x: g.x - ox, y: g.y - oy }}
           transition={instantG ? INSTANT : OPEN}
           /* keep any selection lift inside the group, so canvas-wide layer order is preserved */
-          style={{ position: "absolute", left: 0, top: 0, zIndex: modalRail ? 2 : undefined, isolation: "isolate" }}
+          style={{ position: "absolute", left: 0, top: 0, zIndex: modalRail ? 2 : undefined, isolation: "isolate", ...sleepStyle(groupAsleep) }}
         >
           {layoutOf(g, widths).map((pl) => (
-            <div key={pl.item.id} style={{ position: "absolute", left: pl.x - g.x, top: pl.y - g.y }}>
+            <div key={pl.item.id} style={{ position: "absolute", left: pl.x - g.x, top: pl.y - g.y, ...sleepStyle(itemAsleep(pl.item.id)) }}>
               <M3Node
                 item={pl.item}
                 palette={p}
@@ -4294,6 +4316,7 @@ export default function Editor({
           gap: GAP,
           /* keep any selection lift inside the run, so canvas-wide layer order is preserved */
           isolation: "isolate",
+          ...sleepStyle(groupAsleep),
         }}
       >
         {cells.map((c, r) => {
@@ -4339,7 +4362,8 @@ export default function Editor({
                   ic.inner,
                 )
               : baseRadii(c.item);
-          return (
+          /* one sleeping part in a run with others keeps its place in the run, unseen */
+          const node = (
             <M3Node
               key={c.item.id}
               item={menuPart && c.item.id === menuPart.id ? { ...onLook(c.item), [menuUp]: rises } : onLook(c.item)}
@@ -4356,6 +4380,13 @@ export default function Editor({
               interactive={!handMode}
               onPointerDown={(e) => onItemPointerDown(e, g, c.index, c.item)}
             />
+          );
+          return itemAsleep(c.item.id) ? (
+            <div key={c.item.id} style={{ display: "contents", visibility: "hidden" }}>
+              {node}
+            </div>
+          ) : (
+            node
           );
         })}
       </motion.div>

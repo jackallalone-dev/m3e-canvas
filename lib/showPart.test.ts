@@ -6,11 +6,12 @@
  *  - a list item's icons are places of their own to send a tap from; a trailing switch is not
  *  - the parts brought up are found from the part itself and from any place on it
  *  - the check accepts "show:" with a part's id, and the prompt names the part
+ *  - on the canvas each such part stays out of sight until it or what opens it is selected
  */
 import { describe, expect, it } from "vitest";
 import { buildPrompt } from "./prompt";
 import { checkDesign } from "./check";
-import { DEFAULT_THEME, Doc, Item, SHOW_PREFIX, actionSlotsOf, makeItem, shownPartOf, shownParts } from "./tokens";
+import { DEFAULT_THEME, Doc, Item, SHOW_PREFIX, actionSlotsOf, dormantParts, makeItem, shownPartOf, shownParts } from "./tokens";
 
 const menu: Item = { ...makeItem("menu"), id: "m1" };
 const dialog: Item = { ...makeItem("dialog"), id: "d1", label: "Delete?" };
@@ -55,5 +56,16 @@ describe("bringing up a part on the same screen", () => {
     const out = buildPrompt(doc, {}, undefined, "en");
     expect(out).toContain('opens the "Delete?" dialog on this screen');
     expect(out).toContain("opens the menu on this screen");
+  });
+
+  it("keeps each part out of sight on the canvas until it or what opens it is selected", () => {
+    const hidden = (sel: string[]) => [...dormantParts(doc.groups, {}, sel).items].sort();
+    expect(hidden([])).toEqual(["d1", "m1"]);
+    expect(hidden(["b1"])).toEqual(["m1"]);
+    expect(hidden(["r1"])).toEqual(["d1"]);
+    expect(hidden(["d1"])).toEqual(["m1"]);
+    expect(hidden(["b1", "r1"])).toEqual([]);
+    /* a part that opens nothing wakes nothing */
+    expect(hidden(["nope"])).toEqual(["d1", "m1"]);
   });
 });
