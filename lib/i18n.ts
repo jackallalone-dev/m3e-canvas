@@ -33,7 +33,7 @@ export const SEED_TEXT: Record<Lang, { favorite: string; share: string; inbox: s
 export function translateDefaultText(value: string, kind: string, field: "label" | "supporting" | "tab", lang: Lang): string {
   for (const { key: from } of LANGS) {
     if (field === "tab") {
-      const labels = (l: Lang) => kind === "tabs" ? TAB_LABELS[l] : kind === "select" ? SELECT_OPTIONS[l] : (kind === "fabMenu" ? FAB_MENU_TABS[l] : kind === "splitButton" ? SPLIT_MENU_TABS[l] : NAV_TABS[l]).map((tab) => tab.label);
+      const labels = (l: Lang) => kind === "tabs" ? TAB_LABELS[l] : kind === "select" ? SELECT_OPTIONS[l] : (kind === "fabMenu" ? FAB_MENU_TABS[l] : kind === "splitButton" ? SPLIT_MENU_TABS[l] : kind === "menu" ? MENU_TABS[l] : NAV_TABS[l]).map((tab) => tab.label);
       const index = labels(from).indexOf(value);
       if (index >= 0) return labels(lang)[index] ?? value;
     } else {
@@ -276,6 +276,7 @@ export const UI = {
   tonal: { ja: "トーナル", en: "Tonal", zh: "色调" },
   elevated: { ja: "浮き上がり", en: "Elevated", zh: "凸起" },
   outlined: { ja: "枠線", en: "Outlined", zh: "描边" },
+  underlined: { ja: "下線", en: "Underlined", zh: "下划线" },
   standard: { ja: "標準", en: "Standard", zh: "标准" },
   vibrant: { ja: "鮮やか", en: "Vibrant", zh: "鲜艳" },
   styleSurface: { ja: "標準", en: "Surface", zh: "标准" },
@@ -320,6 +321,14 @@ export const UI = {
   cornerLeft: { ja: "左の角丸", en: "Left corners", zh: "左侧圆角" },
   cornerRight: { ja: "右の角丸", en: "Right corners", zh: "右侧圆角" },
   cornersEach: { ja: "角ごとに指定", en: "Each corner", zh: "分别设置各角" },
+  cornersAll: { ja: "すべての角", en: "All corners", zh: "所有角" },
+  menuOpenState: { ja: "メニューを開いたとき", en: "Menu open", zh: "菜单展开时" },
+  showPart: { ja: "この画面で開く", en: "Open on this screen", zh: "在此屏幕打开" },
+  wholeRow: { ja: "行全体", en: "Whole row", zh: "整行" },
+  systemBars: { ja: "システムバー", en: "System bars", zh: "系统栏" },
+  showSystemBars: { ja: "ステータスバーとナビゲーションを表示", en: "Show status bar and navigation", zh: "显示状态栏和导航" },
+  navGesture: { ja: "ジェスチャー", en: "Gestures", zh: "手势" },
+  navButtons: { ja: "3 ボタン", en: "3 buttons", zh: "三按钮" },
   cornerTl: { ja: "左上", en: "Top left", zh: "左上" },
   cornerTr: { ja: "右上", en: "Top right", zh: "右上" },
   cornerBl: { ja: "左下", en: "Bottom left", zh: "左下" },
@@ -405,6 +414,33 @@ export const UI = {
   body: { ja: "本文", en: "Body", zh: "正文" },
   message: { ja: "メッセージ", en: "Message", zh: "消息" },
   placeholder: { ja: "プレースホルダー", en: "Placeholder", zh: "占位文本" },
+  inputText: { ja: "入力済みの文字", en: "Entered text", zh: "已输入的文字" },
+  errorState: { ja: "エラー表示", en: "Error", zh: "错误状态" },
+  effects: { ja: "効果", en: "Effects", zh: "效果" },
+  textAlign: { ja: "文字揃え", en: "Text align", zh: "文本对齐" },
+  tabsPrimary: { ja: "プライマリ", en: "Primary", zh: "主要" },
+  tabsSecondary: { ja: "セカンダリ", en: "Secondary", zh: "次要" },
+  tabsPill: { ja: "ピル", en: "Pill", zh: "胶囊" },
+  newSheet: { ja: "新しいボトムシートを開く", en: "Open a new bottom sheet", zh: "打开新的底部动作条" },
+  newDialog: { ja: "新しいダイアログを開く", en: "Open a new dialog", zh: "打开新的对话框" },
+  newMenu: { ja: "新しいメニューを開く", en: "Open a new menu", zh: "打开新的菜单" },
+  tooBigToNest: { ja: "この部品は大きすぎて、その上に置けません", en: "This part is too big to go on that one", zh: "这个部件太大，无法放在那个部件上" },
+  alignStart: { ja: "左揃え", en: "Align start", zh: "左对齐" },
+  alignCenter: { ja: "中央揃え", en: "Align center", zh: "居中对齐" },
+  alignEnd: { ja: "右揃え", en: "Align end", zh: "右对齐" },
+  status: { ja: "状態と色", en: "State & status", zh: "状态与颜色" },
+  enabled: { ja: "有効", en: "Enabled", zh: "启用" },
+  disabled: { ja: "無効", en: "Disabled", zh: "禁用" },
+  readOnly: { ja: "読み取り専用", en: "Read-only", zh: "只读" },
+  warning: { ja: "警告", en: "Warning", zh: "警告" },
+  success: { ja: "成功", en: "Success", zh: "成功" },
+  elevation: { ja: "高さ（影）", en: "Elevation", zh: "高度（阴影）" },
+  opacity: { ja: "不透明度", en: "Opacity", zh: "不透明度" },
+  borderWidth: { ja: "枠線の太さ", en: "Border", zh: "边框粗细" },
+  borderColor: { ja: "枠線の色", en: "Border color", zh: "边框颜色" },
+  widthPercent: { ja: "幅（画面比）", en: "Width (% of screen)", zh: "宽度（占屏幕比例）" },
+  heightPercent: { ja: "高さ（画面比）", en: "Height (% of screen)", zh: "高度（占屏幕比例）" },
+  landscapeFrame: { ja: "スマホ（横向き）", en: "Phone (landscape)", zh: "手机（横屏）" },
   regular: { ja: "標準の太さ", en: "Regular", zh: "常规" },
   typeBody: { ja: "本文", en: "Body", zh: "正文" },
   typeTitle: { ja: "タイトル", en: "Title", zh: "标题" },
@@ -568,8 +604,8 @@ export type UIKey = keyof typeof UI;
 
 /** exported for the parity tests only; read strings through t() */
 export const KO: Record<UIKey, string> = {
-  frameSize: "화면 크기", phoneFrame: "휴대전화", desktopFrame: "데스크톱", columnWidth: "휴대전화 한 화면 너비", cornerLeft: "왼쪽 모서리", cornerRight: "오른쪽 모서리", cornersEach: "모서리별로 지정", cornerTl: "왼쪽 위", cornerTr: "오른쪽 위", cornerBl: "왼쪽 아래", cornerBr: "오른쪽 아래",
-  filled: "채움", tonal: "색조", elevated: "그림자", outlined: "윤곽선", standard: "표준", vibrant: "선명함",
+  frameSize: "화면 크기", phoneFrame: "휴대전화", desktopFrame: "데스크톱", columnWidth: "휴대전화 한 화면 너비", cornerLeft: "왼쪽 모서리", cornerRight: "오른쪽 모서리", cornersEach: "모서리별로 지정", cornersAll: "모든 모서리", menuOpenState: "메뉴가 열렸을 때", showPart: "이 화면에서 열기", wholeRow: "행 전체", systemBars: "시스템 표시줄", showSystemBars: "상태 표시줄과 탐색 표시", navGesture: "제스처", navButtons: "버튼 3개", cornerTl: "왼쪽 위", cornerTr: "오른쪽 위", cornerBl: "왼쪽 아래", cornerBr: "오른쪽 아래",
+  filled: "채움", tonal: "색조", elevated: "그림자", outlined: "윤곽선", underlined: "밑줄", standard: "표준", vibrant: "선명함",
   styleSurface: "표준", stylePrimary: "기본색", styleSecondary: "보조색",
   fullscreen: "전체 화면으로 편집", exitFullscreen: "전체 화면 닫기", outline: "구성", screenLook: "화면 색상", scrolling: "스크롤", screenLength: "화면 길이",
   parts: "부품", layers: "레이어", edit: "편집", prompt: "프롬프트", closePanel: "패널 닫기",
@@ -701,7 +737,7 @@ export const KO: Record<UIKey, string> = {
   noLayers: "이 화면에는 아직 부품이 없습니다", showParts: "안의 부품 표시", hideParts: "안의 부품 숨기기", lock: "잠금", unlock: "잠금 해제", lockedGroup: "잠긴 그룹입니다. 먼저 레이어 패널에서 잠금을 해제하세요", lockedKept: "잠긴 그룹의 부품은 삭제하지 않고 남겼습니다", lockedEdit: "잠금 중입니다. 스위치로 해제",
   brief: "이 앱에 대한 설명…", appName: "앱 이름", targetPlatform: "구현 대상", targetAndroid: "Android 네이티브 앱으로 만들기",
   targetWeb: "브라우저에서 실행되는 웹 앱으로 만들기", copyPrompt: "프롬프트 복사", back: "뒤로", close: "닫기", cancel: "취소", ok: "확인",
-  leading: "앞쪽", trailing: "뒤쪽", title: "제목", body: "본문", message: "메시지", placeholder: "자리 표시자", regular: "보통 굵기", typeBody: "본문", typeTitle: "제목", typeHeadline: "헤드라인", typeDisplay: "디스플레이", home: "홈", screenN: "화면", copySuffix: " 복사본", mobileNote: "전체 기능은 데스크톱 브라우저에서 사용할 수 있습니다",
+  leading: "앞쪽", trailing: "뒤쪽", title: "제목", body: "본문", message: "메시지", placeholder: "자리 표시자", inputText: "입력된 텍스트", errorState: "오류 표시", effects: "효과", textAlign: "텍스트 정렬", tabsPrimary: "기본", tabsSecondary: "보조", tabsPill: "알약형", newSheet: "새 하단 시트 열기", newDialog: "새 대화상자 열기", newMenu: "새 메뉴 열기", tooBigToNest: "이 부품은 너무 커서 그 위에 놓을 수 없습니다", alignStart: "왼쪽 정렬", alignCenter: "가운데 정렬", alignEnd: "오른쪽 정렬", status: "상태와 색상", enabled: "사용", disabled: "사용 안 함", readOnly: "읽기 전용", warning: "경고", success: "성공", elevation: "높이(그림자)", opacity: "불투명도", borderWidth: "테두리 두께", borderColor: "테두리 색상", widthPercent: "너비(화면 비율)", heightPercent: "높이(화면 비율)", landscapeFrame: "휴대전화(가로)", regular: "보통 굵기", typeBody: "본문", typeTitle: "제목", typeHeadline: "헤드라인", typeDisplay: "디스플레이", home: "홈", screenN: "화면", copySuffix: " 복사본", mobileNote: "전체 기능은 데스크톱 브라우저에서 사용할 수 있습니다",
   addButton: "버튼 추가", done: "완료", theme: "테마", settings: "테마 및 설정", shape: "모양", typography: "글꼴", motion: "모션",
   brightness: "밝기", light: "라이트", dark: "다크", contrast: "대비", bothModes: "둘 다", contrastStandard: "표준", contrastMedium: "중간", contrastHigh: "높음",
   design: "디자인", trigger: "트리거", noteDialog: "버튼 사양", partSpec: "이 부품의 사양", toggleLookHint: "디자인 탭에서 설정할 수 있습니다", addFrameHint: "화면을 추가하면 여기서 이동을 설정할 수 있습니다",
@@ -778,6 +814,10 @@ export const KIND_TEXT: Record<
     carousel: { noun: "カルーセル" },
     datePicker: { noun: "日付ピッカー", label: "3月17日（月）" },
     timePicker: { noun: "時刻ピッカー" },
+    badge: { noun: "バッジ", label: "3" },
+    tooltip: { noun: "ツールチップ", label: "お気に入りに追加" },
+    menu: { noun: "メニュー" },
+    sideSheet: { noun: "サイドシート", label: "タイトル" },
   },
   en: {
     box: { noun: "box" },
@@ -816,6 +856,10 @@ export const KIND_TEXT: Record<
     carousel: { noun: "carousel" },
     datePicker: { noun: "date picker", label: "Mon, Mar 17" },
     timePicker: { noun: "time picker" },
+    badge: { noun: "badge", label: "3" },
+    tooltip: { noun: "tooltip", label: "Add to favorites" },
+    menu: { noun: "menu" },
+    sideSheet: { noun: "side sheet", label: "Title" },
   },
   zh: {
     box: { noun: "容器框" },
@@ -854,6 +898,10 @@ export const KIND_TEXT: Record<
     carousel: { noun: "轮播" },
     datePicker: { noun: "日期选择器", label: "3月17日 周一" },
     timePicker: { noun: "时间选择器" },
+    badge: { noun: "徽标", label: "3" },
+    tooltip: { noun: "工具提示", label: "添加到收藏" },
+    menu: { noun: "菜单" },
+    sideSheet: { noun: "侧边面板", label: "标题" },
   },
   ko: {
     box: { noun: "상자" },
@@ -892,6 +940,10 @@ export const KIND_TEXT: Record<
     carousel: { noun: "캐러셀" },
     datePicker: { noun: "날짜 선택기", label: "3월 17일 (월)" },
     timePicker: { noun: "시간 선택기" },
+    badge: { noun: "배지", label: "3" },
+    tooltip: { noun: "도움말", label: "즐겨찾기에 추가" },
+    menu: { noun: "메뉴" },
+    sideSheet: { noun: "사이드 시트", label: "제목" },
   },
 };
 
@@ -964,6 +1016,34 @@ export const SPLIT_MENU_TABS: Record<Lang, { icon: string; label: string }[]> = 
     { icon: "schedule_send", label: "예약 전송" },
     { icon: "save", label: "임시 저장" },
     { icon: "share", label: "공유" },
+  ],
+};
+
+/** the entries a new menu starts with */
+export const MENU_TABS: Record<Lang, { icon: string; label: string }[]> = {
+  ja: [
+    { icon: "edit", label: "編集" },
+    { icon: "content_copy", label: "複製" },
+    { icon: "share", label: "共有" },
+    { icon: "delete", label: "削除" },
+  ],
+  en: [
+    { icon: "edit", label: "Edit" },
+    { icon: "content_copy", label: "Duplicate" },
+    { icon: "share", label: "Share" },
+    { icon: "delete", label: "Delete" },
+  ],
+  zh: [
+    { icon: "edit", label: "编辑" },
+    { icon: "content_copy", label: "复制" },
+    { icon: "share", label: "分享" },
+    { icon: "delete", label: "删除" },
+  ],
+  ko: [
+    { icon: "edit", label: "편집" },
+    { icon: "content_copy", label: "복제" },
+    { icon: "share", label: "공유" },
+    { icon: "delete", label: "삭제" },
   ],
 };
 

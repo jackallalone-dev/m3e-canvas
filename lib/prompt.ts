@@ -49,6 +49,11 @@ import {
   cardImageSizeOf,
   groupBounds,
   isPhoneFrame,
+  isLandscapeFrame,
+  STATUS_ICON,
+  STATUS_TONES,
+  tabStyleOf,
+  tabsWithIcons,
   scrollsOf,
   isWideRail,
   normalizeTheme,
@@ -56,13 +61,31 @@ import {
   railWidth,
   progressThickness,
   isScrollableTabs,
+  isRichTooltip,
+  PHONE_H,
+  CORNER_KINDS,
+  isRadiusButton,
+  buttonMenu,
+  menuOpenIcon,
+  shownPartOf,
   CarouselLayout,
   DateLayout,
   TimeLayout,
   carouselCardsOf,
   TOP_BAR_SIZES,
   topBarHeightOf,
+  topBarTrailingOf,
 } from "./tokens";
+
+/** a text field's or dropdown's style, in words: M3's filled and outlined, and three more looks */
+const FIELD_STYLE: Record<Lang, Record<Variant, string>> = {
+  ja: { filled: "塗りつぶし", outlined: "アウトライン", tonal: "トーナル（secondaryContainer の背景、枠なし）", elevated: "浮き上がり（surfaceContainerLow の背景に Level 1 の影）", text: "下線のみ（背景も枠もなく、下に 1dp の線）" },
+  en: { filled: "filled", outlined: "outlined", tonal: "tonal (secondaryContainer background, no border)", elevated: "elevated (surfaceContainerLow with a level 1 shadow)", text: "underlined (no background or border, a 1dp line underneath)" },
+  zh: { filled: "填充", outlined: "描边", tonal: "色调（secondaryContainer 背景，无边框）", elevated: "凸起（surfaceContainerLow 背景加 Level 1 阴影）", text: "仅下划线（无背景无边框，下方 1dp 线）" },
+  ko: { filled: "채움", outlined: "윤곽선", tonal: "색조(secondaryContainer 배경, 테두리 없음)", elevated: "그림자(surfaceContainerLow 배경에 Level 1 그림자)", text: "밑줄만(배경과 테두리 없이 아래 1dp 선)" },
+};
+/** "a" or "an" before a field style word */
+const fieldArticle = (v: Variant) => (/^[aeiou]/.test(FIELD_STYLE.en[v]) ? "an" : "a");
 
 const VARIANT_TEXT: Record<Lang, Record<Variant, string>> = {
   ja: { filled: "塗りつぶし", tonal: "トーナル", elevated: "エレベーテッド", outlined: "アウトライン", text: "テキスト" },
@@ -313,10 +336,12 @@ function fabMenuText(it: Item, lang: Lang): string {
   const q = quote(lang);
   const items = (it.tabs ?? []).map((t) => `${q(t.label || "-")}(${t.icon || "-"})`).join(lang === "en" ? ", " : "、");
   const n = it.tabs?.length ?? 0;
-  if (lang === "ja") return `。タップすると ${n} 項目のメニュー（${items}）がボタンの上にせり上がり、アイコンは close に変わる（M3 Expressive の FloatingActionButtonMenu）`;
-  if (lang === "zh") return `。点击后在按钮上方展开 ${n} 个菜单项（${items}），图标变为 close（M3 Expressive 的 FloatingActionButtonMenu）`;
-  if (lang === "ko") return `. 탭하면 버튼 위로 ${n}개 항목 메뉴(${items})가 올라오고 아이콘은 close로 바뀐다(M3 Expressive FloatingActionButtonMenu)`;
-  return `; tapping it raises a menu of ${n} items (${items}) above the button and turns its icon into close (the M3 Expressive FloatingActionButtonMenu)`;
+  const ov = it.openVariant && it.openVariant !== it.variant ? VARIANT_TEXT[lang][it.openVariant] : null;
+  const oi = menuOpenIcon(it) ?? "-";
+  if (lang === "ja") return `。タップすると ${n} 項目のメニュー（${items}）がボタンの上にせり上がり、アイコンは ${oi} に変わる${ov ? `。開いている間ボタンは${ov}スタイルになる` : ""}（M3 Expressive の FloatingActionButtonMenu）`;
+  if (lang === "zh") return `。点击后在按钮上方展开 ${n} 个菜单项（${items}），图标变为 ${oi}${ov ? `，展开期间按钮为${ov}样式` : ""}（M3 Expressive 的 FloatingActionButtonMenu）`;
+  if (lang === "ko") return `. 탭하면 버튼 위로 ${n}개 항목 메뉴(${items})가 올라오고 아이콘은 ${oi}로 바뀐다${ov ? `. 열려 있는 동안 버튼은 ${ov} 스타일` : ""}(M3 Expressive FloatingActionButtonMenu)`;
+  return `; tapping it raises a menu of ${n} items (${items}) above the button and turns its icon into ${oi}${ov ? `, and the button turns ${ov} while the menu is open` : ""} (the M3 Expressive FloatingActionButtonMenu)`;
 }
 
 /** the optional scroll transform for an extended FAB, including its trailing-edge anchor */
@@ -338,6 +363,31 @@ function barScrollText(it: Item, lang: Lang): string {
   if (lang === "zh") return `。正文向下滚动时滑出屏幕${top ? "顶部" : "底部"}隐藏，停止滚动后保持隐藏；任何向上滚动都会让它回来。${top ? "" : "浮在它上方的 FAB 随它一起下移。"}位于正文顶部或${top ? "其中的按钮" : "某个目的地"}获得键盘焦点时保持显示。滑动用时 200ms，启用减少动态效果时不播放动画`;
   if (lang === "ko") return `. 본문을 아래로 스크롤하면 화면 ${top ? "위" : "아래"}로 숨고 멈춰도 숨긴 상태를 유지하며, 조금이라도 위로 스크롤하면 다시 나타난다. ${top ? "" : "그 위에 떠 있는 FAB도 함께 아래로 움직인다. "}본문 맨 위에 있을 때와 ${top ? "버튼" : "목적지"}에 키보드 포커스가 있는 동안에는 표시한다. 전환은 200ms이며, 동작 줄이기 설정에서는 애니메이션 없이 전환한다`;
   return `; scrolling the body down slides it ${top ? "up off" : "below"} the screen and it stays hidden at rest; any upward scroll brings it back. ${top ? "" : "A FAB floating above it moves down with it. "}Keep it shown at the top of the body and while one of its ${top ? "buttons" : "destinations"} has keyboard focus. Slide it over 200 ms, or without animation when reduced motion is preferred`;
+}
+
+/** the menu a button or icon button opens: a sheet under it, or over it where there is no room */
+function buttonMenuText(it: Item, lang: Lang): string {
+  if (!buttonMenu(it)) return "";
+  const q = quote(lang);
+  const items = (it.tabs ?? []).map((t) => `${q(t.label || "-")}(${t.icon || "-"})`).join(lang === "en" ? ", " : "、");
+  const n = it.tabs?.length ?? 0;
+  /* the look it takes while open, where the author gave it one */
+  const oi = it.openIcon !== undefined && it.openIcon !== it.icon ? (it.openIcon ?? "-") : null;
+  const ov = it.openVariant && it.openVariant !== it.variant ? VARIANT_TEXT[lang][it.openVariant] : null;
+  const look =
+    !oi && !ov
+      ? ""
+      : lang === "ja"
+        ? `。開いている間は${oi ? `アイコンを ${oi} に` : ""}${oi && ov ? "、" : ""}${ov ? `${ov}スタイルに` : ""}する`
+        : lang === "zh"
+          ? `，展开期间${oi ? `图标变为 ${oi}` : ""}${oi && ov ? "，" : ""}${ov ? `按钮为${ov}样式` : ""}`
+          : lang === "ko"
+            ? `. 열려 있는 동안 ${oi ? `아이콘은 ${oi}` : ""}${oi && ov ? ", " : ""}${ov ? `${ov} 스타일` : ""}`
+            : `; while it is open the button ${oi ? `shows the ${oi} icon` : ""}${oi && ov ? " and " : ""}${ov ? `turns ${ov}` : ""}`;
+  if (lang === "ja") return `。タップすると ${n} 項目のメニュー（${items}）がボタンの下に開き（収まらないときは上）、もう一度タップするか項目を選ぶと閉じる${look}`;
+  if (lang === "zh") return `。点击后在按钮下方展开 ${n} 个菜单项（${items}）（放不下时向上），再次点击或选择一项即关闭${look}`;
+  if (lang === "ko") return `. 탭하면 버튼 아래에 ${n}개 항목 메뉴(${items})가 열리고(공간이 없으면 위), 다시 탭하거나 항목을 고르면 닫힌다${look}`;
+  return `; tapping it opens a menu of ${n} items (${items}) below the button, or above it where there is no room, and tapping it again or choosing an item closes it${look}`;
 }
 
 /** what a split button's arrow opens, and which way it goes */
@@ -374,7 +424,7 @@ function itemJa(it: Item): string {
     case "chip":
       return `${q(it.label)}のチップ${it.checked ? "（選択状態）" : ""}${it.icon && !it.checked ? `（${it.icon} アイコン付き）` : ""}${chipHeightText(it, "ja")}`;
     case "topAppBar":
-      return `タイトル${q(it.label)}のトップアプリバー${topBarSizeText(it, "ja")}${it.icon ? `。左に ${it.icon}` : ""}${it.icon2 ? `、右に ${it.icon2}` : ""}${it.icon || it.icon2 ? " のアイコンボタン" : ""}${barScrollText(it, "ja")}`;
+      return `タイトル${q(it.label)}のトップアプリバー${topBarSizeText(it, "ja")}${it.icon ? `。左に ${it.icon}` : ""}${barRight(it) ? `、右に ${barRight(it, "、")}` : ""}${it.icon || barRight(it) ? " のアイコンボタン" : ""}${barScrollText(it, "ja")}`;
     case "bottomNav": {
       const tabs = (it.tabs ?? []).map((t) => `${q(t.label || "ラベルなし")}(${t.icon || "アイコンなし"})`);
       return `${tabs.length}項目のナビゲーションバー（${tabs.join("、")}。${selectedText(it, "ja")}）${barScrollText(it, "ja")}`;
@@ -396,11 +446,11 @@ function itemJa(it: Item): string {
     case "snackbar":
       return `${q(it.label)}のスナックバー${hasText(it.supporting) ? `（${q(it.supporting!)}のアクション付き）` : ""}`;
     case "textField":
-      return `ラベル${q(it.label)}の${it.variant === "filled" ? "塗りつぶし" : "アウトライン"}テキスト入力${it.icon ? `（先頭に ${it.icon} アイコン）` : ""}${hasText(it.supporting) ? `。補助テキストは${q(it.supporting!)}` : ""}`;
+      return `ラベル${q(it.label)}の${FIELD_STYLE.ja[it.variant]}テキスト入力${it.icon ? `（先頭に ${it.icon} アイコン）` : ""}${it.icon2 && !it.status ? `（末尾に ${it.icon2} アイコン）` : ""}${hasText(it.text) ? `。初期値は${q(it.text!)}` : ""}${hasText(it.supporting) ? `。補助テキストは${q(it.supporting!)}` : ""}`;
     case "select": {
       const opts = (it.tabs ?? []).map((t) => q(t.label || "ラベルなし"));
       const initial = it.selected !== undefined && it.tabs?.[it.selected] ? `、初期値は${q(it.tabs[it.selected].label)}` : "、初期値は未選択";
-      return `ラベル${q(it.label)}の${it.variant === "filled" ? "塗りつぶし" : "アウトライン"}ドロップダウン（タップでメニューを開いて 1 つ選ぶ。選択肢は${opts.join("、")}${initial}）${it.icon ? `（先頭に ${it.icon} アイコン）` : ""}${hasText(it.supporting) ? `。補助テキストは${q(it.supporting!)}` : ""}`;
+      return `ラベル${q(it.label)}の${FIELD_STYLE.ja[it.variant]}ドロップダウン（タップでメニューを開いて 1 つ選ぶ。選択肢は${opts.join("、")}${initial}）${it.icon ? `（先頭に ${it.icon} アイコン）` : ""}${hasText(it.supporting) ? `。補助テキストは${q(it.supporting!)}` : ""}`;
     }
     case "switch":
       return `${q(it.label)}のスイッチ（初期状態は${it.checked ? "オン" : "オフ"}）`;
@@ -444,6 +494,18 @@ function itemJa(it: Item): string {
     }
     case "radio":
       return `${q(it.label)}のラジオボタン（初期状態は${it.checked ? "選択" : "未選択"}）`;
+    case "badge":
+      return hasText(it.label) ? `${q(it.label)}と表示するバッジ` : "小さな点のバッジ";
+    case "tooltip":
+      return isRichTooltip(it)
+        ? `リッチツールチップ（${hasText(it.label) ? `見出し${q(it.label)}、` : ""}本文${q(it.supporting!)}）`
+        : `${q(it.label)}のプレーンツールチップ`;
+    case "menu": {
+      const items = (it.tabs ?? []).map((t) => `${q(t.label || "ラベルなし")}(${t.icon || "アイコンなし"})`);
+      return `幅 ${it.size ?? 200}dp のメニュー（開いた状態で描く。${items.join("、")} の ${items.length} 項目）`;
+    }
+    case "sideSheet":
+      return `見出し${q(it.label)}の ${it.size ?? 320}×${it.size2 ?? PHONE_H}dp のサイドシート（右端から出る。右上に閉じるボタン、背景 ${it.fill ?? "surfaceContainerLow"}）`;
     default:
       return noun;
   }
@@ -471,7 +533,7 @@ function itemEn(it: Item): string {
     case "chip":
       return `a chip ${q(it.label)}${it.checked ? " (selected)" : ""}${it.icon && !it.checked ? ` with a ${it.icon} icon` : ""}${chipHeightText(it, "en")}`;
     case "topAppBar":
-      return `a top app bar titled ${q(it.label)}${topBarSizeText(it, "en")}${it.icon ? ` with a ${it.icon} icon button on the left` : ""}${it.icon2 ? `${it.icon ? " and" : " with"} ${it.icon2} on the right` : ""}${barScrollText(it, "en")}`;
+      return `a top app bar titled ${q(it.label)}${topBarSizeText(it, "en")}${it.icon ? ` with a ${it.icon} icon button on the left` : ""}${barRight(it) ? `${it.icon ? " and" : " with"} ${barRight(it)} on the right` : ""}${barScrollText(it, "en")}`;
     case "bottomNav": {
       const tabs = (it.tabs ?? []).map((t) => `${q(t.label || "unlabeled")} (${t.icon || "no icon"})`);
       return `a navigation bar with ${tabs.length} destinations: ${tabs.join(", ")}; ${selectedText(it, "en")}${barScrollText(it, "en")}`;
@@ -493,11 +555,11 @@ function itemEn(it: Item): string {
     case "snackbar":
       return `a snackbar ${q(it.label)}${hasText(it.supporting) ? ` with a ${q(it.supporting!)} action` : ""}`;
     case "textField":
-      return `${it.variant === "filled" ? "a filled" : "an outlined"} text field labeled ${q(it.label)}${it.icon ? ` with a leading ${it.icon} icon` : ""}${hasText(it.supporting) ? `; supporting text ${q(it.supporting!)}` : ""}`;
+      return `${fieldArticle(it.variant)} ${FIELD_STYLE.en[it.variant]} text field labeled ${q(it.label)}${it.icon ? ` with a leading ${it.icon} icon` : ""}${it.icon2 && !it.status ? `${it.icon ? " and" : " with"} a trailing ${it.icon2} icon` : ""}${hasText(it.text) ? `, prefilled with ${q(it.text!)}` : ""}${hasText(it.supporting) ? `; supporting text ${q(it.supporting!)}` : ""}`;
     case "select": {
       const opts = (it.tabs ?? []).map((t) => q(t.label || "unlabeled"));
       const initial = it.selected !== undefined && it.tabs?.[it.selected] ? `, initially ${q(it.tabs[it.selected].label)}` : ", initially none";
-      return `${it.variant === "filled" ? "a filled" : "an outlined"} dropdown labeled ${q(it.label)} that opens a menu to pick one option (options ${opts.join(", ")}${initial})${it.icon ? `, with a leading ${it.icon} icon` : ""}${hasText(it.supporting) ? `; supporting text ${q(it.supporting!)}` : ""}`;
+      return `${fieldArticle(it.variant)} ${FIELD_STYLE.en[it.variant]} dropdown labeled ${q(it.label)} that opens a menu to pick one option (options ${opts.join(", ")}${initial})${it.icon ? `, with a leading ${it.icon} icon` : ""}${hasText(it.supporting) ? `; supporting text ${q(it.supporting!)}` : ""}`;
     }
     case "switch":
       return `a switch ${q(it.label)} (initially ${it.checked ? "on" : "off"})`;
@@ -541,6 +603,18 @@ function itemEn(it: Item): string {
     }
     case "radio":
       return `a radio button ${q(it.label)} (initially ${it.checked ? "selected" : "unselected"})`;
+    case "badge":
+      return hasText(it.label) ? `a badge reading ${q(it.label)}` : "a small dot badge";
+    case "tooltip":
+      return isRichTooltip(it)
+        ? `a rich tooltip${hasText(it.label) ? ` with the subhead ${q(it.label)}` : ""} and the body ${q(it.supporting!)}`
+        : `a plain tooltip ${q(it.label)}`;
+    case "menu": {
+      const items = (it.tabs ?? []).map((t) => `${q(t.label || "unlabeled")} (${t.icon || "no icon"})`);
+      return `a ${it.size ?? 200}dp-wide menu, drawn open, with ${items.length} items: ${items.join(", ")}`;
+    }
+    case "sideSheet":
+      return `a ${it.size ?? 320}×${it.size2 ?? PHONE_H}dp side sheet headed ${q(it.label)} coming in from the trailing edge, with a close button at its top end (background ${it.fill ?? "surfaceContainerLow"})`;
     default:
       return noun;
   }
@@ -568,7 +642,7 @@ function itemZh(it: Item): string {
     case "chip":
       return `${q(it.label)}标签片${it.checked ? "（选中状态）" : ""}${it.icon && !it.checked ? `（带 ${it.icon} 图标）` : ""}${chipHeightText(it, "zh")}`;
     case "topAppBar":
-      return `标题为${q(it.label)}的顶部应用栏${topBarSizeText(it, "zh")}${it.icon ? `，左侧是 ${it.icon}` : ""}${it.icon2 ? `，右侧是 ${it.icon2}` : ""}${it.icon || it.icon2 ? " 图标按钮" : ""}${barScrollText(it, "zh")}`;
+      return `标题为${q(it.label)}的顶部应用栏${topBarSizeText(it, "zh")}${it.icon ? `，左侧是 ${it.icon}` : ""}${barRight(it) ? `，右侧是 ${barRight(it, "、")}` : ""}${it.icon || barRight(it) ? " 图标按钮" : ""}${barScrollText(it, "zh")}`;
     case "bottomNav": {
       const tabs = (it.tabs ?? []).map((t) => `${q(t.label || "无标签")}(${t.icon || "无图标"})`);
       return `${tabs.length}个项目的导航栏（${tabs.join("、")}，${selectedText(it, "zh")}）${barScrollText(it, "zh")}`;
@@ -590,11 +664,11 @@ function itemZh(it: Item): string {
     case "snackbar":
       return `${q(it.label)}消息条${hasText(it.supporting) ? `（带${q(it.supporting!)}操作）` : ""}`;
     case "textField":
-      return `标签为${q(it.label)}的${it.variant === "filled" ? "填充" : "描边"}文本输入框${it.icon ? `（左侧显示 ${it.icon} 图标）` : ""}${hasText(it.supporting) ? `，辅助文本为${q(it.supporting!)}` : ""}`;
+      return `标签为${q(it.label)}的${FIELD_STYLE.zh[it.variant]}文本输入框${it.icon ? `（左侧显示 ${it.icon} 图标）` : ""}${it.icon2 && !it.status ? `（右侧显示 ${it.icon2} 图标）` : ""}${hasText(it.text) ? `，初始内容为${q(it.text!)}` : ""}${hasText(it.supporting) ? `，辅助文本为${q(it.supporting!)}` : ""}`;
     case "select": {
       const opts = (it.tabs ?? []).map((t) => q(t.label || "无标签"));
       const initial = it.selected !== undefined && it.tabs?.[it.selected] ? `，初始值为${q(it.tabs[it.selected].label)}` : "，初始未选择";
-      return `标签为${q(it.label)}的${it.variant === "filled" ? "填充" : "描边"}下拉菜单（点击展开菜单选择一项，选项为${opts.join("、")}${initial}）${it.icon ? `（左侧显示 ${it.icon} 图标）` : ""}${hasText(it.supporting) ? `，辅助文本为${q(it.supporting!)}` : ""}`;
+      return `标签为${q(it.label)}的${FIELD_STYLE.zh[it.variant]}下拉菜单（点击展开菜单选择一项，选项为${opts.join("、")}${initial}）${it.icon ? `（左侧显示 ${it.icon} 图标）` : ""}${hasText(it.supporting) ? `，辅助文本为${q(it.supporting!)}` : ""}`;
     }
     case "switch":
       return `${q(it.label)}开关（初始状态为${it.checked ? "开" : "关"}）`;
@@ -638,6 +712,18 @@ function itemZh(it: Item): string {
     }
     case "radio":
       return `${q(it.label)}单选按钮（初始状态为${it.checked ? "选中" : "未选中"}）`;
+    case "badge":
+      return hasText(it.label) ? `显示${q(it.label)}的徽标` : "小圆点徽标";
+    case "tooltip":
+      return isRichTooltip(it)
+        ? `富文本工具提示（${hasText(it.label) ? `标题${q(it.label)}，` : ""}正文${q(it.supporting!)}）`
+        : `${q(it.label)}的纯文本工具提示`;
+    case "menu": {
+      const items = (it.tabs ?? []).map((t) => `${q(t.label || "无标签")}(${t.icon || "无图标"})`);
+      return `宽 ${it.size ?? 200}dp 的菜单（按展开状态绘制，${items.length} 项：${items.join("、")}）`;
+    }
+    case "sideSheet":
+      return `标题为${q(it.label)}的 ${it.size ?? 320}×${it.size2 ?? PHONE_H}dp 侧边面板（从右侧滑入，右上角有关闭按钮，背景 ${it.fill ?? "surfaceContainerLow"}）`;
     default:
       return noun;
   }
@@ -656,7 +742,7 @@ function itemKo(it: Item): string {
     case "fab": return `${it.icon ?? "빈"} 아이콘의 ${v} FAB${it.size && it.size >= 96 ? "(대형)" : it.size && it.size <= 40 ? "(소형)" : ""}${fabMenuText(it, "ko")}`;
     case "extendedFab": return `${q(it.label)}${it.icon ? ` 및 ${it.icon} 아이콘` : ""} 확장 FAB(${v}${it.size2 && it.size2 !== 56 ? `, 높이 ${it.size2}dp` : ""})${fabMenuText(it, "ko")}${fabScrollText(it, "ko")}`;
     case "chip": return `${q(it.label)} 칩${it.checked ? "(선택됨)" : ""}${it.icon && !it.checked ? `(${it.icon} 아이콘 포함)` : ""}${chipHeightText(it, "ko")}`;
-    case "topAppBar": return `제목이 ${q(it.label)}인 상단 앱 바${topBarSizeText(it, "ko")}${it.icon ? `, 왼쪽 ${it.icon}` : ""}${it.icon2 ? `, 오른쪽 ${it.icon2}` : ""}${it.icon || it.icon2 ? " 아이콘 버튼" : ""}${barScrollText(it, "ko")}`;
+    case "topAppBar": return `제목이 ${q(it.label)}인 상단 앱 바${topBarSizeText(it, "ko")}${it.icon ? `, 왼쪽 ${it.icon}` : ""}${barRight(it) ? `, 오른쪽 ${barRight(it)}` : ""}${it.icon || barRight(it) ? " 아이콘 버튼" : ""}${barScrollText(it, "ko")}`;
     case "bottomNav": {
       const tabs = (it.tabs ?? []).map((t) => `${q(t.label || "레이블 없음")}(${t.icon || "아이콘 없음"})`);
       return `${tabs.length}개 항목의 내비게이션 바(${tabs.join(", ")}, ${selectedText(it, "ko")})${barScrollText(it, "ko")}`;
@@ -673,11 +759,11 @@ function itemKo(it: Item): string {
     case "listItem": return `${q(it.label)}${hasText(it.supporting) ? `(보조 텍스트 ${q(it.supporting!)})` : ""}${it.icon ? `, 앞쪽 ${it.icon} 아이콘${it.iconFill === "none" ? "(배경 없음)" : it.iconFill ? `(배경 ${it.iconFill})` : ""}` : ""}${it.switch ? `, 끝에 스위치(초기 상태 ${it.checked ? "켜짐" : "꺼짐"})` : it.icon2 ? `, 뒤쪽 ${it.icon2}` : ""}${it.fill && it.fill !== "surfaceContainerLow" ? `, 배경 ${it.fill}` : ""}`;
     case "dialog": return `제목 ${q(it.label)}${hasText(it.supporting) ? `, 본문 ${q(it.supporting!)}` : ""}${it.icon ? `, ${it.icon} 아이콘 포함` : ""} 대화상자(취소/확인 텍스트 버튼)`;
     case "snackbar": return `${q(it.label)} 스낵바${hasText(it.supporting) ? `(${q(it.supporting!)} 동작 포함)` : ""}`;
-    case "textField": return `레이블이 ${q(it.label)}인 ${it.variant === "filled" ? "채움" : "윤곽선"} 텍스트 입력란${it.icon ? `(앞쪽 ${it.icon} 아이콘)` : ""}${hasText(it.supporting) ? `. 보조 텍스트는 ${q(it.supporting!)}` : ""}`;
+    case "textField": return `레이블이 ${q(it.label)}인 ${FIELD_STYLE.ko[it.variant]} 텍스트 입력란${it.icon ? `(앞쪽 ${it.icon} 아이콘)` : ""}${it.icon2 && !it.status ? `(뒤쪽 ${it.icon2} 아이콘)` : ""}${hasText(it.text) ? `. 초기 값은 ${q(it.text!)}` : ""}${hasText(it.supporting) ? `. 보조 텍스트는 ${q(it.supporting!)}` : ""}`;
     case "select": {
       const opts = (it.tabs ?? []).map((t) => q(t.label || "레이블 없음"));
       const initial = it.selected !== undefined && it.tabs?.[it.selected] ? `, 초깃값은 ${q(it.tabs[it.selected].label)}` : ", 초깃값은 없음";
-      return `레이블이 ${q(it.label)}인 ${it.variant === "filled" ? "채움" : "윤곽선"} 드롭다운(탭하면 메뉴가 열려 하나를 고른다. 선택지는 ${opts.join(", ")}${initial})${it.icon ? `(앞쪽 ${it.icon} 아이콘)` : ""}${hasText(it.supporting) ? `. 보조 텍스트는 ${q(it.supporting!)}` : ""}`;
+      return `레이블이 ${q(it.label)}인 ${FIELD_STYLE.ko[it.variant]} 드롭다운(탭하면 메뉴가 열려 하나를 고른다. 선택지는 ${opts.join(", ")}${initial})${it.icon ? `(앞쪽 ${it.icon} 아이콘)` : ""}${hasText(it.supporting) ? `. 보조 텍스트는 ${q(it.supporting!)}` : ""}`;
     }
     case "switch": return `${q(it.label)} 스위치(초기 상태 ${it.checked ? "켜짐" : "꺼짐"})`;
     case "checkbox": return `${q(it.label)} 체크박스(초기 상태 ${it.checked ? "선택됨" : "선택 안 됨"})`;
@@ -706,6 +792,16 @@ function itemKo(it: Item): string {
       return `${labels.join(", ")}의 탭 ${labels.length}개(${selectedText(it, "ko")}${isScrollableTabs(it) ? ", 가로로 스크롤되는 탭" : ""})`;
     }
     case "radio": return `${q(it.label)} 라디오 버튼(초기 상태 ${it.checked ? "선택됨" : "선택 안 됨"})`;
+    case "badge": return hasText(it.label) ? `${q(it.label)}을 표시하는 배지` : "작은 점 배지";
+    case "tooltip":
+      return isRichTooltip(it)
+        ? `리치 도움말(${hasText(it.label) ? `제목 ${q(it.label)}, ` : ""}본문 ${q(it.supporting!)})`
+        : `${q(it.label)} 일반 도움말`;
+    case "menu": {
+      const items = (it.tabs ?? []).map((t) => `${q(t.label || "레이블 없음")}(${t.icon || "아이콘 없음"})`);
+      return `너비 ${it.size ?? 200}dp 메뉴(열린 상태로 표시, ${items.join(", ")} 항목 ${items.length}개)`;
+    }
+    case "sideSheet": return `제목이 ${q(it.label)}인 ${it.size ?? 320}×${it.size2 ?? PHONE_H}dp 사이드 시트(오른쪽 끝에서 들어오고 위쪽 끝에 닫기 버튼, 배경 ${it.fill ?? "surfaceContainerLow"})`;
     default: return noun;
   }
 }
@@ -734,7 +830,85 @@ function boxCorners(it: Item, lang: Lang): string {
   return `corner radius ${t}dp top / ${b}dp bottom`;
 }
 
-const itemText = (it: Item, lang: Lang) => (lang === "ja" ? itemJa(it) : lang === "zh" ? itemZh(it) : lang === "ko" ? itemKo(it) : itemEn(it));
+/** the corners an author set on a part whose own line does not already say them */
+function cornerNote(it: Item, lang: Lang): string {
+  if (!(CORNER_KINDS.includes(it.kind) || isRadiusButton(it)) || it.kind === "box" || it.kind === "card") return "";
+  let text: string;
+  if (it.corners) text = boxCorners(it, lang);
+  else if (it.radiusTop === undefined) return "";
+  else if (it.kind === "sideSheet") text = lang === "ja" ? `左の角丸 ${it.radiusTop}dp` : lang === "zh" ? `左侧圆角 ${it.radiusTop}dp` : lang === "ko" ? `왼쪽 모서리 ${it.radiusTop}dp` : `${it.radiusTop}dp leading corners`;
+  else text = lang === "ja" ? `角丸 ${it.radiusTop}dp` : lang === "zh" ? `圆角 ${it.radiusTop}dp` : lang === "ko" ? `모서리 ${it.radiusTop}dp` : `${it.radiusTop}dp corners`;
+  return lang === "en" || lang === "ko" ? ` (${text})` : `（${text}）`;
+}
+
+/** a tab row's look beyond M3's primary tabs: its style, icons over the labels, rounded edges */
+function tabsNote(it: Item, lang: Lang): string {
+  if (it.kind !== "tabs") return "";
+  const parts: string[] = [];
+  const look = tabStyleOf(it);
+  if (look === "secondary") parts.push(lang === "ja" ? "M3 のセカンダリタブ（選択中はタブ幅いっぱいの 2dp の primary の線、文字は onSurface）" : lang === "zh" ? "M3 次要标签页（选中项为整个标签宽的 2dp primary 线，文字为 onSurface）" : lang === "ko" ? "M3 보조 탭(선택 탭은 탭 너비 전체의 2dp primary 선, 텍스트는 onSurface)" : "M3 secondary tabs (the selected tab has a 2dp primary line across its whole width and onSurface text)");
+  if (look === "pill") parts.push(lang === "ja" ? "ピル型（選択中のタブの後ろに secondaryContainer の丸いピル、区切り線なし）" : lang === "zh" ? "胶囊样式（选中项背后为 secondaryContainer 圆角胶囊，无分割线）" : lang === "ko" ? "알약형(선택 탭 뒤에 secondaryContainer 둥근 알약, 구분선 없음)" : "pill style (a rounded secondaryContainer pill behind the selected tab, no divider)");
+  if (tabsWithIcons(it)) {
+    const icons = (it.tabs ?? []).map((t) => t.icon || "-").join(", ");
+    parts.push(lang === "ja" ? `ラベルの上にアイコン（${icons}）、高さ 64dp` : lang === "zh" ? `标签上方有图标（${icons}），高 64dp` : lang === "ko" ? `레이블 위에 아이콘(${icons}), 높이 64dp` : `icons over the labels (${icons}), 64dp tall`);
+  }
+  if (it.radiusTop || it.radiusBottom) parts.push(lang === "ja" ? `角丸 上 ${it.radiusTop ?? 0}dp・下 ${it.radiusBottom ?? 0}dp` : lang === "zh" ? `圆角 上 ${it.radiusTop ?? 0}dp、下 ${it.radiusBottom ?? 0}dp` : lang === "ko" ? `모서리 위 ${it.radiusTop ?? 0}dp, 아래 ${it.radiusBottom ?? 0}dp` : `${it.radiusTop ?? 0}dp top corners, ${it.radiusBottom ?? 0}dp bottom corners`);
+  if (!parts.length) return "";
+  const text = parts.join(lang === "en" || lang === "ko" ? "; " : "；");
+  return lang === "en" || lang === "ko" ? ` (${text})` : `（${text}）`;
+}
+
+/** a text part given a width: how wide it is and where its line sits in it */
+function textBoxNote(it: Item, lang: Lang): string {
+  if (it.kind !== "text" || !it.textWidth) return "";
+  const a = it.textAlign ?? "start";
+  if (lang === "ja") return `（幅 ${it.textWidth}dp、${a === "center" ? "中央揃え" : a === "end" ? "右揃え" : "左揃え"}）`;
+  if (lang === "zh") return `（宽 ${it.textWidth}dp，${a === "center" ? "居中对齐" : a === "end" ? "右对齐" : "左对齐"}）`;
+  if (lang === "ko") return ` (너비 ${it.textWidth}dp, ${a === "center" ? "가운데 정렬" : a === "end" ? "오른쪽 정렬" : "왼쪽 정렬"})`;
+  return ` (${it.textWidth}dp wide, ${a === "center" ? "centered" : a === "end" ? "aligned to the end" : "aligned to the start"})`;
+}
+
+/** whether the part can be worked, and the status colour it is drawn in */
+function stateNote(it: Item, lang: Lang): string {
+  const parts: string[] = [];
+  if (it.state === "disabled") parts.push(lang === "ja" ? "無効状態（操作不可、M3 の disabled 表示）" : lang === "zh" ? "禁用状态（不可操作，使用 M3 的 disabled 样式）" : lang === "ko" ? "비활성 상태(조작 불가, M3 disabled 표시)" : "disabled (not interactive, M3 disabled styling)");
+  else if (it.state === "readOnly") parts.push(lang === "ja" ? "読み取り専用（値は表示するが編集不可）" : lang === "zh" ? "只读（显示值但不可编辑）" : lang === "ko" ? "읽기 전용(값은 보이지만 편집 불가)" : "read-only (shows its value but cannot be edited)");
+  if (it.status) {
+    const s = it.status;
+    const field = it.kind === "textField" || it.kind === "select";
+    const tones = s === "error" ? null : STATUS_TONES[s];
+    /* error is a scheme role already; warning and success are custom colours the scheme must be given */
+    const colours = tones ? ` ${tones.light[0]} / container ${tones.light[2]}; dark ${tones.dark[0]} / ${tones.dark[2]}` : "";
+    const icon = field ? STATUS_ICON[s] : "";
+    if (lang === "ja") parts.push(`${s === "error" ? "エラー" : s === "warning" ? "警告" : "成功"}状態: primary 系の色の代わりに ${s} 色を使う${tones ? `（カスタムカラーとして追加:${colours}）` : ""}${field ? `。ラベル・枠・補助テキストをその色にし、末尾に ${icon} アイコン` : ""}`);
+    else if (lang === "zh") parts.push(`${s === "error" ? "错误" : s === "warning" ? "警告" : "成功"}状态：用 ${s} 颜色代替 primary 系颜色${tones ? `（作为自定义颜色添加：${colours}）` : ""}${field ? `，标签、边框和辅助文本使用该颜色，右侧显示 ${icon} 图标` : ""}`);
+    else if (lang === "ko") parts.push(`${s === "error" ? "오류" : s === "warning" ? "경고" : "성공"} 상태: primary 계열 대신 ${s} 색상 사용${tones ? `(사용자 지정 색상으로 추가:${colours})` : ""}${field ? `. 레이블·테두리·보조 텍스트를 그 색상으로, 뒤쪽에 ${icon} 아이콘` : ""}`);
+    else parts.push(`in its ${s} state: ${s} colours in place of the primary ones${tones ? ` (add them as custom colours:${colours})` : ""}${field ? `, with the label, outline and supporting text in that colour and a trailing ${icon} icon` : ""}`);
+  }
+  if (!parts.length) return "";
+  const text = parts.join(lang === "en" || lang === "ko" ? "; " : "；");
+  return lang === "en" || lang === "ko" ? ` (${text})` : `（${text}）`;
+}
+
+/** the effects the author put on a part over its kind's own look: elevation, opacity, a border */
+function effectNote(it: Item, lang: Lang): string {
+  const parts: string[] = [];
+  if (it.elevation !== undefined) parts.push(lang === "ja" ? `エレベーション Level ${it.elevation}` : lang === "zh" ? `高度 Level ${it.elevation}` : lang === "ko" ? `엘리베이션 Level ${it.elevation}` : `elevation level ${it.elevation}`);
+  if (it.opacity !== undefined) parts.push(lang === "ja" ? `不透明度 ${it.opacity}%` : lang === "zh" ? `不透明度 ${it.opacity}%` : lang === "ko" ? `불투명도 ${it.opacity}%` : `${it.opacity}% opacity`);
+  if (it.borderWidth !== undefined) {
+    const c = it.borderColor ?? "outline";
+    parts.push(
+      it.borderWidth === 0
+        ? lang === "ja" ? "枠線なし" : lang === "zh" ? "无边框" : lang === "ko" ? "테두리 없음" : "no border"
+        : lang === "ja" ? `${c} の ${it.borderWidth}dp の枠線` : lang === "zh" ? `${it.borderWidth}dp 的 ${c} 边框` : lang === "ko" ? `${c} 색상의 ${it.borderWidth}dp 테두리` : `a ${it.borderWidth}dp ${c} border`,
+    );
+  }
+  if (!parts.length) return "";
+  const text = parts.join(lang === "en" || lang === "ko" ? ", " : "、");
+  return lang === "en" || lang === "ko" ? ` (${text})` : `（${text}）`;
+}
+
+const itemText = (it: Item, lang: Lang) => (lang === "ja" ? itemJa(it) : lang === "zh" ? itemZh(it) : lang === "ko" ? itemKo(it) : itemEn(it)) + cornerNote(it, lang) + textBoxNote(it, lang) + tabsNote(it, lang) + stateNote(it, lang) + effectNote(it, lang) + buttonMenuText(it, lang);
 
 /** Scroll behaviors only apply on a screen whose body actually scrolls. */
 function promptGroupsForScroll(groups: Group[], scrollable: boolean): Group[] {
@@ -803,10 +977,26 @@ function groupName(g: Group, lang: Lang): string {
 
 /* ================= behavior notes ================= */
 
+/* shortcut: the parts of the design being written, so an action can name the part it brings up;
+   set at the start of buildPrompt, which runs start to end without yielding. Thread the groups
+   through actionText's callers if prompts are ever built concurrently. */
+let promptParts = new Map<string, Item>();
+
 function actionText(a: Action, frames: Frame[], lang: Lang): string | null {
   const q = quote(lang);
   /* the menu a FAB opens is described with the FAB itself */
   if (a.to === MENU_TARGET) return null;
+  const shown = shownPartOf(a);
+  if (shown) {
+    const it = promptParts.get(shown);
+    if (!it) return null;
+    const noun = KIND_TEXT[lang][it.kind]?.noun ?? it.kind;
+    const name = hasText(it.label) ? (lang === "en" ? `the ${q(it.label)} ${noun}` : `${q(it.label)}${lang === "ko" ? " " : ""}${noun}`) : lang === "en" ? `the ${noun}` : noun;
+    if (lang === "ja") return `この画面の${name}を開く（それまでは表示しない。外側をタップすると閉じる）`;
+    if (lang === "zh") return `打开此屏幕上的${name}（在此之前不显示，点击外部即关闭）`;
+    if (lang === "ko") return `이 화면의 ${name}을 연다(그전에는 표시하지 않으며 바깥을 탭하면 닫힌다)`;
+    return `opens ${name} on this screen (hidden until then; tapping outside closes it)`;
+  }
   if (a.to === LINK_TARGET) {
     const href = linkUrlOf(a);
     if (!href) return null;
@@ -828,6 +1018,10 @@ function actionText(a: Action, frames: Frame[], lang: Lang): string | null {
   return `opens the ${name} screen${a.transition !== "none" ? ` with ${tr}` : ""}`;
 }
 
+/** a top app bar's trailing icons, left to right, as one list ("" when it has none) */
+const barRight = (it: Item, sep = ", ") =>
+  topBarTrailingOf(it).reverse().map((k) => it[k]).filter(Boolean).join(sep);
+
 function slotName(it: Item, slot: string, lang: Lang): string {
   if (slot.startsWith("tab:")) {
     const i = Number(slot.slice(4));
@@ -841,11 +1035,12 @@ function slotName(it: Item, slot: string, lang: Lang): string {
     if (lang === "ko") return `${label} ${menu ? "메뉴 항목" : "항목"}`;
     return `the ${label} ${menu ? "menu item" : "destination"}`;
   }
-  const icon = slot === "icon2" ? it.icon2 : it.icon;
-  if (lang === "ja") return `${slot === "icon2" ? "右" : "左"}の ${icon ?? ""} アイコンボタン`;
-  if (lang === "zh") return `${slot === "icon2" ? "右侧" : "左侧"}的 ${icon ?? ""} 图标按钮`;
-  if (lang === "ko") return `${slot === "icon2" ? "오른쪽" : "왼쪽"} ${icon ?? ""} 아이콘 버튼`;
-  return `the ${icon ?? ""} icon button on the ${slot === "icon2" ? "right" : "left"}`;
+  const right = slot === "icon2" || slot === "icon3" || slot === "icon4";
+  const icon = right ? it[slot] : it.icon;
+  if (lang === "ja") return `${right ? "右" : "左"}の ${icon ?? ""} アイコンボタン`;
+  if (lang === "zh") return `${right ? "右侧" : "左侧"}的 ${icon ?? ""} 图标按钮`;
+  if (lang === "ko") return `${right ? "오른쪽" : "왼쪽"} ${icon ?? ""} 아이콘 버튼`;
+  return `the ${icon ?? ""} icon button on the ${right ? "right" : "left"}`;
 }
 
 function notes(g: Group, frames: Frame[], lang: Lang): string[] {
@@ -1269,6 +1464,10 @@ const STYLE_NOTES: Record<Lang, Partial<Record<Kind, string>>> = {
       "フローティングツールバー: M3 Expressive の HorizontalFloatingToolbar。高さ 64dp、角は完全な丸、画面下端から 16dp 上に浮かせ、内容の上に重ねる。スタンダードは surfaceContainer、ビブラントは primaryContainer。中のアイコンボタンは 48dp。",
     tabs: "タブ: M3 のプライマリタブ。高さ 48dp、ラベルは titleSmall、選択中のタブは primary の文字とラベル幅の 3dp インジケータ（上の角丸）、下に outlineVariant の区切り線。タブをタップすると内容が切り替わる。",
     radio: "ラジオボタン: 20dp の円。選択時は primary の枠と中央の点、未選択は onSurfaceVariant の枠。同じグループ内では 1 つだけ選べる。ラベルは右に bodyLarge。",
+    badge: "バッジ: 文字なしは 6dp の点、文字ありは高さ 16dp のピル。背景は error、文字は onError の labelSmall。アイコンや項目の右上に重ねて置く。",
+    tooltip: "ツールチップ: M3 の Tooltip。プレーンは高さ 24dp、角丸 4dp、inverseSurface に inverseOnSurface の bodySmall で 1 行。リッチは幅 312dp まで、角丸 12dp、surfaceContainer に Level 2 の影、見出しは titleSmall、本文は bodyMedium（どちらも onSurfaceVariant）。長押しやホバーで対象の近くに出し、離すと消える。",
+    menu: "メニュー: M3 の Menu（Compose は DropdownMenu）。幅 112〜280dp、surfaceContainer、角丸 12dp、Level 2 の影。各項目は高さ 48dp、先頭に 24dp のアイコン、ラベルは labelLarge。呼び出した要素のそばに開き、項目を選ぶかメニューの外をタップすると閉じる。",
+    sideSheet: "サイドシート: M3 のモーダルサイドシート。画面の右端から全高で出し、左の角だけ角丸 16dp、指定した背景色、Level 1 の影、後ろにスクリム。上部に headlineSmall の見出しと閉じるアイコンボタン。スクリムのタップか閉じるボタンで閉じる。",
   },
   en: {
     button:
@@ -1298,7 +1497,7 @@ const STYLE_NOTES: Record<Lang, Partial<Record<Kind, string>>> = {
     dialog: "Dialogs: 312dp wide, 28dp corners, on surfaceContainerHigh. Headline in headlineSmall, body in bodyMedium, text buttons aligned right at the bottom.",
     snackbar: "Snackbar: 48dp tall, 8dp corners, inverseSurface background with inverseOnSurface text; the action is an inversePrimary text button. Show it 16dp above the bottom edge and dismiss after a few seconds.",
     textField:
-      "Text fields: 56dp tall. Outlined has 16dp corners and an outline border; filled sits on surfaceContainerHighest with an underline. On focus the label floats up and the border becomes 2dp primary. Supporting text goes underneath in bodySmall.",
+      "Text fields: 56dp tall. Outlined has 16dp corners and an outline border; filled sits on surfaceContainerHighest with rounded top corners, square bottom corners and an underline. On focus the label floats up and the border becomes 2dp primary. Supporting text goes underneath in bodySmall.",
     select:
       "Dropdowns: look like a text field (56dp tall, outlined or filled) with a trailing arrow_drop_down icon. Implement as an exposed dropdown menu: tapping opens a menu below (surfaceContainer, 4dp corners, 48dp items) and the chosen value shows in the field.",
     switch: "Switches: standard M3 size (52×32dp track). On is primary; off is surfaceContainerHighest with an outline border. Label on the left, switch at the trailing edge.",
@@ -1323,6 +1522,10 @@ const STYLE_NOTES: Record<Lang, Partial<Record<Kind, string>>> = {
       "Floating toolbar: the M3 Expressive HorizontalFloatingToolbar. 64dp tall, fully rounded, floating 16dp above the bottom edge over the content. Standard uses surfaceContainer, vibrant uses primaryContainer. The icon buttons inside are 48dp.",
     tabs: "Tabs: M3 primary tabs. 48dp tall, labels in titleSmall; the selected tab has primary text and a 3dp label-width indicator with rounded top corners, with an outlineVariant divider underneath. Tapping a tab switches the content.",
     radio: "Radio buttons: 20dp circles. Selected shows a primary ring with a center dot, unselected an onSurfaceVariant ring. Only one in a group can be selected. Label on the right in bodyLarge.",
+    badge: "Badges: a 6dp dot without text, a 16dp-tall pill with text. Background error, text onError in labelSmall. Overlay it on the top-right of an icon or item.",
+    tooltip: "Tooltips: the M3 Tooltip. Plain is 24dp tall with 4dp corners, one line of bodySmall in inverseOnSurface on inverseSurface. Rich is up to 312dp wide with 12dp corners on surfaceContainer with a level 2 shadow, a titleSmall subhead and a bodyMedium body, both onSurfaceVariant. Show it next to its anchor on long press or hover and dismiss it on release.",
+    menu: "Menus: the M3 Menu (DropdownMenu in Compose). 112 to 280dp wide on surfaceContainer with 12dp corners and a level 2 shadow. Items are 48dp tall with a 24dp leading icon and a labelLarge label. Open it beside the element that opened it; choosing an item or tapping outside closes it.",
+    sideSheet: "Side sheets: the M3 modal side sheet. It slides in full height from the trailing edge, rounds only its leading corners (16dp), uses the specified background token with a level 1 shadow, and dims the content behind it with a scrim. A headlineSmall headline and a close icon button sit at its top. Tapping the scrim or the close button dismisses it.",
   },
   zh: {
     button:
@@ -1375,6 +1578,10 @@ const STYLE_NOTES: Record<Lang, Partial<Record<Kind, string>>> = {
       "悬浮工具栏：M3 Expressive 的 HorizontalFloatingToolbar。高 64dp，完全圆角，悬浮在距屏幕底部 16dp 处并覆盖在内容之上。标准样式用 surfaceContainer，鲜明样式用 primaryContainer。内部图标按钮 48dp。",
     tabs: "标签页：M3 的主标签页。高 48dp，标签用 titleSmall，选中项文字为 primary 并带与标签同宽的 3dp 指示条（上方圆角），下方为 outlineVariant 分割线。点击标签切换内容。",
     radio: "单选按钮：20dp 圆形。选中时为 primary 的圆环加中心圆点，未选中为 onSurfaceVariant 圆环。同一组内只能选一个。标签在右侧，用 bodyLarge。",
+    badge: "徽标：无文字时为 6dp 圆点，有文字时为高 16dp 的胶囊。背景为 error，文字为 onError 的 labelSmall。叠放在图标或项目的右上角。",
+    tooltip: "工具提示：M3 的 Tooltip。纯文本样式高 24dp，圆角 4dp，inverseSurface 背景上一行 inverseOnSurface 的 bodySmall。富文本样式最宽 312dp，圆角 12dp，surfaceContainer 背景加 Level 2 阴影，标题用 titleSmall，正文用 bodyMedium（均为 onSurfaceVariant）。长按或悬停时显示在目标旁边，松开后消失。",
+    menu: "菜单：M3 的 Menu（Compose 为 DropdownMenu）。宽 112～280dp，surfaceContainer 背景，圆角 12dp，Level 2 阴影。每项高 48dp，左侧 24dp 图标，标签用 labelLarge。在打开它的元素旁边展开，选择一项或点击菜单外部即关闭。",
+    sideSheet: "侧边面板：M3 的模态侧边面板。从屏幕右侧全高滑入，只有左侧两角为 16dp 圆角，使用指定背景色和 Level 1 阴影，后方加遮罩。顶部放 headlineSmall 标题和关闭图标按钮。点击遮罩或关闭按钮即关闭。",
   },
   ko: {
     button: "버튼: 높이 56dp의 중간 크기, 완전 둥근 알약 모양. 채움은 primary, 토널은 secondaryContainer, 윤곽선은 1dp outline 테두리를 사용한다. 연결 버튼 그룹은 간격 3dp, 맞닿는 안쪽 모서리 8dp, 바깥쪽 모서리는 둥글게 유지한다. 높이가 지정된 버튼은 M3 크기(XS 32dp / S 40dp / M 56dp / L 96dp / XL 136dp)를 따라 좌우 여백, 글자 크기, 아이콘 크기를 그 크기의 값으로 하고 모서리는 높이의 절반으로 한다.",
@@ -1417,6 +1624,10 @@ const STYLE_NOTES: Record<Lang, Partial<Record<Kind, string>>> = {
     toolbar: "플로팅 도구 모음: M3 Expressive HorizontalFloatingToolbar. 높이 64dp, 완전 둥근 모서리로 화면 아래쪽에서 16dp 띄운다. 표준은 surfaceContainer, 비브런트는 primaryContainer, 내부 아이콘 버튼은 48dp.",
     tabs: "탭: M3 기본 탭. 높이 48dp, 레이블 titleSmall. 선택 탭은 primary 텍스트와 레이블 너비의 3dp 표시기를 사용하고 아래에 outlineVariant 구분선을 둔다.",
     radio: "라디오 버튼: 20dp 원형. 선택 시 primary 테두리와 가운데 점, 미선택 시 onSurfaceVariant 테두리. 그룹에서 하나만 선택되며 레이블은 오른쪽 bodyLarge.",
+    badge: "배지: 텍스트가 없으면 6dp 점, 있으면 높이 16dp 알약 모양. 배경 error, 텍스트 onError/labelSmall로 아이콘이나 항목 오른쪽 위에 겹쳐 둔다.",
+    tooltip: "도움말: M3 Tooltip. 일반형은 높이 24dp, 모서리 4dp, inverseSurface 위에 inverseOnSurface bodySmall 한 줄. 리치형은 최대 너비 312dp, 모서리 12dp, surfaceContainer와 Level 2 그림자, 제목 titleSmall, 본문 bodyMedium(모두 onSurfaceVariant). 길게 누르거나 마우스를 올리면 대상 옆에 나타나고 떼면 사라진다.",
+    menu: "메뉴: M3 Menu(Compose는 DropdownMenu). 너비 112~280dp, surfaceContainer, 모서리 12dp, Level 2 그림자. 각 항목은 높이 48dp, 앞쪽 24dp 아이콘, 레이블 labelLarge. 메뉴를 연 요소 옆에 열고 항목을 고르거나 바깥을 탭하면 닫는다.",
+    sideSheet: "사이드 시트: M3 모달 사이드 시트. 화면 오른쪽 끝에서 전체 높이로 들어오며 왼쪽 두 모서리만 16dp로 둥글게, 지정된 배경과 Level 1 그림자, 뒤에 스크림을 둔다. 위쪽에 headlineSmall 제목과 닫기 아이콘 버튼을 둔다. 스크림이나 닫기 버튼을 탭하면 닫힌다.",
   },
 };
 
@@ -1482,6 +1693,18 @@ const THEME_NOTES: Record<Lang, { shape: Record<Theme["shape"], string>; emphasi
       expressive: "모션은 MotionScheme.expressive()를 사용한다. 화면 전환과 상태 변화에 가볍게 튀는 스프링 효과를 적용한다.",
     },
   },
+};
+
+/** the phone's own bars: how it navigates, and which screens hide both bars */
+const SYSTEM_BARS_NOTE: Record<Lang, (nav: Theme["systemNav"], full: string[]) => string> = {
+  ja: (nav, full) =>
+    `端末は${nav === "buttons" ? "3 ボタンナビゲーション（戻る・ホーム・履歴、高さ 48dp）" : "ジェスチャーナビゲーション（下端にハンドル、高さ 24dp）"}を想定する。アプリはエッジツーエッジで描き、上はステータスバー、下はナビゲーションの分だけシステムインセットで余白を取る。${full.length ? `${full.join("、")} は全画面（イマーシブ）表示にし、ステータスバーとナビゲーションを隠す。` : ""}`,
+  en: (nav, full) =>
+    `Assume the device uses ${nav === "buttons" ? "3-button navigation (back, home and recents, 48dp tall)" : "gesture navigation (a handle along the bottom, 24dp tall)"}. Draw the app edge to edge and pad by the system insets: the status bar at the top, the navigation at the bottom.${full.length ? ` Show ${full.join(", ")} full screen (immersive), hiding the status bar and the navigation.` : ""}`,
+  zh: (nav, full) =>
+    `设备按${nav === "buttons" ? "三按钮导航（返回、主屏幕、最近任务，高 48dp）" : "手势导航（底部有横条，高 24dp）"}考虑。应用以边到边方式绘制，并按系统内边距在顶部为状态栏、底部为导航留出空间。${full.length ? `${full.join("、")} 以全屏（沉浸式）显示，隐藏状态栏和导航。` : ""}`,
+  ko: (nav, full) =>
+    `기기는 ${nav === "buttons" ? "버튼 3개 탐색(뒤로, 홈, 최근 앱, 높이 48dp)" : "제스처 탐색(아래쪽 핸들, 높이 24dp)"}을 쓴다고 가정한다. 앱은 엣지 투 엣지로 그리고 시스템 인셋만큼 위쪽은 상태 표시줄, 아래쪽은 탐색 영역의 여백을 둔다.${full.length ? ` ${full.join(", ")} 화면은 전체 화면(몰입형)으로 표시해 상태 표시줄과 탐색을 숨긴다.` : ""}`,
 };
 
 function themeLines(th: Theme, lang: Lang): string[] {
@@ -1575,13 +1798,19 @@ type Viewport = "phone" | "desktop" | "mixed" | "free";
 const viewportOf = (frames: Frame[], phone: boolean): Viewport => {
   if (!phone || frames.length === 0) return "free";
   const phones = frames.filter(isPhoneFrame).length;
+  /* a landscape phone is neither of the two reference sizes, so every screen is given its own size */
+  if (frames.some(isLandscapeFrame)) return "mixed";
   return phones === frames.length ? "phone" : phones === 0 ? "desktop" : "mixed";
 };
 /** a screen's size, written only when the document mixes sizes */
 const sizeLabel = (f: Frame, vp: Viewport, lang: Lang): string | undefined => {
   if (vp !== "mixed") return undefined;
   const { w, h } = frameSizeOf(f);
-  const kind = isPhoneFrame(f) ? { ja: "スマホ", en: "phone", zh: "手机", ko: "휴대전화" } : { ja: "デスクトップ", en: "desktop", zh: "桌面", ko: "데스크톱" };
+  const kind = isPhoneFrame(f)
+    ? { ja: "スマホ", en: "phone", zh: "手机", ko: "휴대전화" }
+    : isLandscapeFrame(f)
+      ? { ja: "横向きのスマホ", en: "landscape phone", zh: "横屏手机", ko: "가로 방향 휴대전화" }
+      : { ja: "デスクトップ", en: "desktop", zh: "桌面", ko: "데스크톱" };
   return `${kind[lang]} ${w}×${h}`;
 };
 
@@ -1831,6 +2060,7 @@ function runsOf(g: Group, widths: Record<string, number>): Group[] {
 
 export function buildPrompt(doc: Doc, widths: Record<string, number>, onlyFrameId?: string, lang: Lang = getLang()): string {
   doc = { ...doc, groups: constrainModalRails(doc.groups) };
+  promptParts = new Map(doc.groups.flatMap((g) => g.items.map((it) => [it.id, it] as const)));
   const th = normalizeTheme(doc.theme);
   const pal = paletteOf(doc.paletteKey, doc.customPalette, th);
   const phone = doc.frame === "phone";
@@ -1898,6 +2128,7 @@ export function buildPrompt(doc: Doc, widths: Record<string, number>, onlyFrameI
   lines.push("");
   lines.push(ph.hTheme);
   lines.push(...themeLines(th, lang));
+  if (platform === "android") lines.push(`- ${SYSTEM_BARS_NOTE[lang](th.systemNav, doc.frames.filter((f) => isPhoneFrame(f) && f.fullScreen).map((f) => quote(lang)(f.name || ph.screen)))}`);
 
   lines.push("");
   lines.push(ph.hLayout);

@@ -264,10 +264,10 @@ describe("iconSlotsOf / setIconSlot", () => {
     expect(slots[1].value).toBe("chevron_right");
   });
 
-  it("topAppBar exposes icon + icon2 slots", () => {
+  it("topAppBar exposes icon + three trailing slots", () => {
     const it: Item = { id: "1", kind: "topAppBar", label: "T", icon: "menu", icon2: "search", variant: "filled" };
     const slots = iconSlotsOf(it);
-    expect(slots.map((s) => s.key)).toEqual(["icon", "icon2"]);
+    expect(slots.map((s) => s.key)).toEqual(["icon", "icon2", "icon3", "icon4"]);
   });
 
   it("bottomNav exposes one tab:N slot per tab", () => {

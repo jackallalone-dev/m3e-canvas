@@ -1,4 +1,4 @@
-import { CAROUSEL_LAYOUTS, DATE_LAYOUTS, Doc, KIND_ORDER, Kind, TIME_LAYOUTS, VARIANTS, isCardAlign, isCardImagePos, isPlace, isTextToken, isPlatform, isTrackThickness } from "./tokens";
+import { CAROUSEL_LAYOUTS, DATE_LAYOUTS, Doc, KIND_ORDER, Kind, TIME_LAYOUTS, VARIANTS, isCardAlign, isCardImagePos, isPlace, isTextToken, isPlatform, isTrackThickness, isElevation, isOpacity, isBorderWidth, isBorderToken, isPartState, isPartStatus } from "./tokens";
 
 /* A project file is the Doc as JSON, nothing more. Reading one back only checks
  * the shape the editor relies on; the same migrations that run on a saved
@@ -29,6 +29,7 @@ const validItem = (item: unknown) =>
   (item.horizontal === undefined || typeof item.horizontal === "boolean") &&
   (item.trackThickness === undefined || isTrackThickness(item.trackThickness)) &&
   (item.imagePos === undefined || isCardImagePos(item.imagePos)) &&
+  (item.textWidth === undefined || (Number.isFinite(item.textWidth) && (item.textWidth as number) > 0)) &&
   (item.imageSize === undefined || (Number.isFinite(item.imageSize) && (item.imageSize as number) > 0)) &&
   (item.contentAlign === undefined || isCardAlign(item.contentAlign)) &&
   (item.textAlign === undefined || isCardAlign(item.textAlign)) &&
@@ -40,6 +41,13 @@ const validItem = (item: unknown) =>
   (typeof item.icon === "string" || item.icon === null) &&
   VARIANTS.some((variant) => variant.key === item.variant) &&
   (item.supporting === undefined || typeof item.supporting === "string") &&
+  (item.text === undefined || typeof item.text === "string") &&
+  (item.state === undefined || isPartState(item.state)) &&
+  (item.status === undefined || isPartStatus(item.status)) &&
+  (item.elevation === undefined || isElevation(item.elevation)) &&
+  (item.opacity === undefined || isOpacity(item.opacity)) &&
+  (item.borderWidth === undefined || isBorderWidth(item.borderWidth)) &&
+  (item.borderColor === undefined || isBorderToken(item.borderColor)) &&
   (item.selected === undefined || Number.isFinite(item.selected)) &&
   (item.note === undefined || typeof item.note === "string") &&
   (item.layout === undefined || (typeof item.layout === "string" && LAYOUTS.has(item.layout))) &&

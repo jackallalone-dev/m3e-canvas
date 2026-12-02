@@ -109,6 +109,10 @@ export function estimatedWidth(it: Item, emphasized = false): number | undefined
       /* outlined, each of the two segments carries its own hairline on either side */
       return Math.ceil(main + SPLIT_GAP + m.trailW + (it.variant === "outlined" ? 4 : 0));
     }
+    case "badge":
+      return hasLabel ? Math.ceil(Math.max(16, textWidth(label, 11, 500) + 8)) : 6;
+    case "tooltip":
+      return Math.ceil(textWidth(label, 12) + 16);
     default:
       return undefined;
   }

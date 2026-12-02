@@ -7,9 +7,11 @@ import {
   FramePreset,
   Palette,
   Place,
+  SystemNav,
   frameLengthOf,
   frameSizeOf,
   isPhoneFrame,
+  frameIconOf,
   onToken,
 } from "@/lib/tokens";
 import { popHistory } from "@/lib/ai";
@@ -25,6 +27,7 @@ import {
   Slider,
   TidyButton,
   TidyState,
+  Toggle,
 } from "./ui";
 import { AiHooks, FrameSizePicker } from "./Inspector";
 import { AiIconBtn, PartTabs, Tab } from "./PartPanel";
@@ -113,7 +116,7 @@ function FrameHeader({
       }}
     >
       <Icon
-        name={isPhoneFrame(frame) ? "smartphone" : "desktop_windows"}
+        name={frameIconOf(frame)}
         size={20}
       />
       <span
@@ -174,6 +177,8 @@ export function FrameInspector({
   onLength,
   ai,
   onSize,
+  systemNav,
+  onSystemNav,
 }: {
   frame: Frame;
   palette: Palette;
@@ -195,6 +200,9 @@ export function FrameInspector({
   onLength: (length: number) => void;
   ai: AiHooks;
   onSize: (preset: FramePreset) => void;
+  /** how the phone navigates, for every screen of the app */
+  systemNav: SystemNav;
+  onSystemNav: (n: SystemNav) => void;
 }) {
   const lang = useLang();
   const [copied, setCopied] = useState(false);
@@ -282,6 +290,26 @@ export function FrameInspector({
             p={p}
           />
         </Section>
+        {/* the phone's own status bar and navigation: shown unless this screen runs full screen;
+            the kind of navigation belongs to the device, so it is the same on every screen */}
+        {isPhoneFrame(frame) && (
+          <Section id="frame-system" icon="mobile_layout" title={t("systemBars", lang)} p={p}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <Toggle on={!frame.fullScreen} onChange={(on) => onChange({ fullScreen: on ? undefined : true })} p={p} icon="signal_cellular_alt" label={t("showSystemBars", lang)} grow />
+              <Segmented<SystemNav>
+                options={[
+                  { key: "gesture", icon: "swipe_up", label: t("navGesture", lang) },
+                  { key: "buttons", icon: "more_horiz", label: t("navButtons", lang) },
+                ]}
+                value={systemNav}
+                onChange={onSystemNav}
+                p={p}
+                height={40}
+                label={t("systemBars", lang)}
+              />
+            </div>
+          </Section>
+        )}
         <Section id="frame-length" icon="swap_vert" title={t("scrolling", lang)} p={p}>
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <Slider

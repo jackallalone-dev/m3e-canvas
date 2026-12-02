@@ -3,6 +3,7 @@
 import { Frame, GAP, Group, MEASURED, Palette, Radii, baseRadii, connectSpecOf, frameLengthOf, frameOfGroup, frameSizeOf, freeRadii, layoutOf, sizeOf, uniformRadii } from "@/lib/tokens";
 import { modalRailOf } from "@/lib/rail";
 import { M3Static } from "./M3Node";
+import { SystemBars } from "./SystemBars";
 
 /** the corners of one part in a settled connected run: outer at the ends, inner between */
 const settledRadii = (axis: Group["axis"], first: boolean, last: boolean, outer: number, inner: number): Radii => {
@@ -78,6 +79,7 @@ export function FrameStatic({
         );
       })}
       {gs.some((g) => modalRailOf(g)) && <div aria-hidden style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.32)", pointerEvents: "none", zIndex: 1 }} />}
+      <SystemBars frame={f} p={p} />
     </div>
   );
 }

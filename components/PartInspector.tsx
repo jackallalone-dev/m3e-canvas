@@ -4,11 +4,13 @@ import { useEffect, useState } from "react";
 import {
   CAROUSEL_HEIGHTS,
   CAROUSEL_LAYOUTS,
+  CORNER_KINDS,
   CarouselLayout,
   DATE_LAYOUTS,
   DateLayout,
   Frame,
   Item,
+  type IconSlot,
   KIND_SPEC,
   LOADING_SIZES,
   PHONE_H,
@@ -35,6 +37,11 @@ import {
   frameSizeOf,
   isChoice,
   isField,
+  CardAlign,
+  TAB_STYLES,
+  TabStyle,
+  tabStyleOf,
+  contentWidth,
   isPicture,
   isProgress,
   isWideRail,
@@ -53,7 +60,7 @@ import { CardStage } from "./CardStage";
 import { arcPath, wavePath } from "./Loading";
 import { Icon } from "./M3Node";
 import { AiHooks } from "./Inspector";
-import { AlignBox, CornerRows, EdgeCornerRows, EntryList, FillRun, IconRow, IconStrip, ListStyleRun, NoTriggerNote, NoteSection, PartHeader, PartTabs, PlaceFn, StyleRun, Tab, TriggerSection, WidthRows, hasTrigger } from "./PartPanel";
+import { AlignBox, CornerRows, EdgeCornerRows, EffectRows, StateRows, EntryList, FillRun, IconRow, IconStrip, ListStyleRun, NoTriggerNote, NoteSection, PartHeader, PartTabs, PlaceFn, StyleRun, Tab, TriggerSection, WidthRows, PercentRow, hasTrigger } from "./PartPanel";
 import { t, useLang } from "@/lib/i18n";
 
 /* One panel for every part that is not a button. It wears the button's chrome -- the title row,
@@ -229,14 +236,13 @@ function CardStrip({ item, selected, onSelect, p }: { item: Item; selected: numb
 
 /** the places a bar can be tapped, as one connected run: the icons at its ends, or the entries
  *  along it, each cell the icon the place shows and a mark when a tap has been sent from it */
-function SlotStrip({ item, selected, onSelect, p }: { item: Item; selected: string; onSelect: (k: string) => void; p: Palette }) {
+function SlotStrip({ item, slots, selected, onSelect, p }: { item: Item; slots: IconSlot[]; selected: string; onSelect: (k: string) => void; p: Palette }) {
   const lang = useLang();
-  const slots = actionSlotsOf(item);
   /* a tab's words are too long for a cell: the cell carries its number and the words are the hover text */
   const numbered = item.kind === "tabs";
   return (
     <Segmented<string>
-      options={slots.map((s, i) => ({ key: s.key, icon: s.value ?? undefined, label: s.value ? undefined : numbered ? `${i + 1}` : s.label, title: s.label, dot: !!item.actions?.[s.key] }))}
+      options={slots.map((s, i) => ({ key: s.key, icon: s.value ?? undefined, label: s.value ? undefined : numbered ? `${i + 1}` : s.label, title: s.label, dot: s.key ? !!item.actions?.[s.key] : !!item.action }))}
       value={selected}
       onChange={onSelect}
       p={p}
@@ -416,16 +422,23 @@ export function PartInspector({
   /* a bar is measured across the screen; a ring is measured corner to corner */
   const bar = item.kind === "linearProgress";
   const { w: width, h: height } = sizeOf(item, measured ? { [item.id]: measured } : {});
-  const slots = actionSlotsOf(item);
+  /* a list item is tapped as a whole row as well as at its icons: the row is the place with no key */
+  const slots: IconSlot[] = item.kind === "listItem" && actionSlotsOf(item).length ? [{ key: "", label: t("wholeRow", lang), value: "table_rows" }, ...actionSlotsOf(item)] : actionSlotsOf(item);
   const slotKey = slots.some((s) => s.key === slot) ? slot : (slots[0]?.key ?? "");
   const kind = item.kind;
   /* a list item's trailing end may hold a switch instead of an icon: the picker offers the switch
    * off and on beside "no icon", and the cell shows whichever the part wears */
   const trailing = kind === "listItem" && item.switch ? (item.checked ? "toggle_on" : "toggle_off") : (item.icon2 ?? null);
   const iconSlots = [
-    { key: "icon", value: item.icon, title: t(spec.hasIcon && (kind === "listItem" || kind === "topAppBar" || kind === "searchBar") ? "leading" : "icon", lang) },
-    ...(kind === "listItem" || kind === "topAppBar" || kind === "searchBar"
+    { key: "icon", value: item.icon, title: t(spec.hasIcon && (kind === "listItem" || kind === "topAppBar" || kind === "searchBar" || kind === "textField") ? "leading" : "icon", lang) },
+    ...(kind === "listItem" || kind === "topAppBar" || kind === "searchBar" || kind === "textField"
       ? [{ key: "icon2", value: trailing, title: t("trailing", lang), extras: kind === "listItem" ? [{ icon: "toggle_off", title: t("switchOff", lang) }, { icon: "toggle_on", title: t("switchOn", lang) }] : undefined }]
+      : []),
+    ...(kind === "topAppBar"
+      ? [
+          { key: "icon3", value: item.icon3 ?? null, title: `${t("trailing", lang)} 2` },
+          { key: "icon4", value: item.icon4 ?? null, title: `${t("trailing", lang)} 3` },
+        ]
       : []),
   ];
   const pickIcon = (key: string, icon: string | null) => {
@@ -445,6 +458,7 @@ export function PartInspector({
   const heightRow = (presets?: readonly { key: string; value: number }[]) => (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <Slider icon="height" title={t("height", lang)} value={height} min={spec.size2?.min ?? 24} max={Math.max(spec.size2?.max === PHONE_H ? frameH : (spec.size2?.max ?? PHONE_H), height)} step={spec.size2?.step ?? 4} onChange={(size2) => onChange({ size2 })} p={p} />
+      <PercentRow icon="height" title={t("heightPercent", lang)} value={height} of={frameH} min={spec.size2?.min ?? 24} onChange={(size2) => onChange({ size2 })} p={p} />
       {presets && <NamedSizes steps={presets} value={height} onChange={(size2) => onChange({ size2 })} p={p} label={t("height", lang)} />}
     </div>
   );
@@ -481,6 +495,8 @@ export function PartInspector({
             <IconRow slots={iconSlots} onPick={(key, icon) => onChange(setIconSlot(item, key, icon))} p={p}>
               <Field value={item.label} onChange={(label) => onChange({ label })} placeholder={t(kind === "dialog" ? "title" : "label", lang)} p={p} />
             </IconRow>
+            {/* what is already typed in; left empty, the label rests in the field */}
+            {kind === "textField" && <Field value={item.text ?? ""} onChange={(text) => onChange({ text: text || undefined })} placeholder={t("inputText", lang)} p={p} />}
             <Field
               value={item.supporting ?? ""}
               onChange={(supporting) => onChange({ supporting })}
@@ -505,16 +521,48 @@ export function PartInspector({
           <TextRows item={item} onChange={onChange} p={p} labelKey="title" supportingKey="body" paragraph />
         </Section>
       )}
-      {(isChoice(kind) || kind === "text") && (
+      {(isChoice(kind) || kind === "text" || kind === "badge") && (
         <Section id="part-text" icon="short_text" title={t("text", lang)} p={p}>
-          <TextRows item={item} onChange={onChange} p={p} bold={kind === "text"} />
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <TextRows item={item} onChange={onChange} p={p} bold={kind === "text"} />
+            {kind === "text" && (
+              <Segmented<CardAlign>
+                options={[
+                  { key: "start", icon: "format_align_left", title: t("alignStart", lang) },
+                  { key: "center", icon: "format_align_center", title: t("alignCenter", lang) },
+                  { key: "end", icon: "format_align_right", title: t("alignEnd", lang) },
+                ]}
+                value={item.textAlign ?? "start"}
+                /* a line that hugs its words has nothing to align in: it is given the content width */
+                onChange={(a) => onChange({ textAlign: a === "start" ? undefined : a, ...(a !== "start" && !item.textWidth ? { textWidth: contentWidth(frameW) } : {}) })}
+                p={p}
+                label={t("textAlign", lang)}
+              />
+            )}
+          </div>
+        </Section>
+      )}
+      {kind === "tooltip" && (
+        /* a body under the words makes it a rich tooltip */
+        <Section id="part-text" icon="short_text" title={t("text", lang)} p={p}>
+          <TextRows item={item} onChange={onChange} p={p} supportingKey="body" paragraph />
+        </Section>
+      )}
+      {kind === "sideSheet" && (
+        <Section id="part-text" icon="short_text" title={t("text", lang)} p={p}>
+          <TextRows item={item} onChange={onChange} p={p} labelKey="title" />
         </Section>
       )}
 
       {/* ---------- entries ---------- */}
       {(kind === "bottomNav" || kind === "navRail" || kind === "tabs" || kind === "select") && (
         <Section id="part-entries" icon={kind === "select" ? "list" : "view_column"} title={t(kind === "select" ? "options" : "tabs", lang)} p={p}>
-          <EntryList item={item} onChange={onChange} p={p} icons={kind !== "tabs" && kind !== "select"} selectable clearable={kind === "select"} />
+          <EntryList item={item} onChange={onChange} p={p} icons={kind !== "select"} selectable clearable={kind === "select"} />
+        </Section>
+      )}
+      {kind === "menu" && (
+        <Section id="part-entries" icon="list" title={t("tabs", lang)} p={p}>
+          <EntryList item={item} onChange={onChange} p={p} icons />
         </Section>
       )}
       {(kind === "bottomNav" || kind === "topAppBar") && (
@@ -652,7 +700,7 @@ export function PartInspector({
           <ListStyleRun item={item} onChange={onChange} p={p} />
         </Section>
       )}
-      {(kind === "box" || kind === "bottomSheet") && (
+      {(kind === "box" || kind === "bottomSheet" || kind === "sideSheet") && (
         /* a box's style is the theme role it is painted in */
         <Section id="part-style" icon="palette" title={t("style", lang)} p={p}>
           <FillRun value={item.fill ?? "surfaceContainerLow"} onChange={(fill) => onChange({ fill })} p={p} />
@@ -682,7 +730,14 @@ export function PartInspector({
       )}
 
       {/* ---------- size and corners ---------- */}
-      {kind === "text" && sizeSection(<TextSizeRows item={item} onChange={onChange} p={p} />)}
+      {kind === "text" &&
+        sizeSection(
+          <>
+            <TextSizeRows item={item} onChange={onChange} p={p} />
+            {/* auto hugs the words; any other width is one the line can be aligned in */}
+            <WidthRows value={width} min={24} max={frameW} frameW={frameW} onChange={(textWidth) => onChange({ textWidth })} p={p} auto />
+          </>,
+        )}
       {kind === "topAppBar" &&
         sizeSection(
           <>
@@ -692,11 +747,23 @@ export function PartInspector({
             <EdgeCornerRows item={item} onChange={onChange} p={p} />
           </>,
         )}
+      {kind === "tabs" && (
+        <Section id="part-style" icon="palette" title={t("style", lang)} p={p}>
+          <Segmented<TabStyle>
+            options={TAB_STYLES.map((s) => ({ key: s.key, icon: s.icon, label: t(s.key === "primary" ? "tabsPrimary" : s.key === "secondary" ? "tabsSecondary" : "tabsPill", lang), style: RUN_CELL }))}
+            value={tabStyleOf(item)}
+            onChange={(k) => onChange({ variant: TAB_STYLES.find((s) => s.key === k)!.variant })}
+            p={p}
+            label={t("style", lang)}
+            tight
+          />
+        </Section>
+      )}
       {(kind === "bottomNav" || kind === "tabs") &&
         sizeSection(
           <>
             {widthRows()}
-            {kind === "bottomNav" && <EdgeCornerRows item={item} onChange={onChange} p={p} />}
+            <EdgeCornerRows item={item} onChange={onChange} p={p} />
           </>,
         )}
       {kind === "navRail" &&
@@ -709,7 +776,7 @@ export function PartInspector({
             <EdgeCornerRows item={item} onChange={onChange} p={p} />
           </>,
         )}
-      {(kind === "searchBar" || kind === "listItem" || isField(kind) || kind === "divider") && sizeSection(widthRows())}
+      {(kind === "searchBar" || kind === "listItem" || isField(kind) || kind === "divider" || kind === "menu") && sizeSection(widthRows())}
       {kind === "switch" && sizeSection(widthRows(true))}
       {kind === "card" &&
         sizeSection(
@@ -719,13 +786,13 @@ export function PartInspector({
             <CornerRows item={item} onChange={onChange} p={p} />
           </>,
         )}
-      {(kind === "box" || kind === "bottomSheet" || isPicture(kind)) &&
+      {(kind === "box" || kind === "bottomSheet" || kind === "sideSheet" || isPicture(kind)) &&
         sizeSection(
           /* a box, a sheet and a picture are measured down first, then across; a camera and a map
              keep the corners their kind gives them, and a sheet rounds only its top */
           <>
             {heightRow(
-              kind === "box" || kind === "bottomSheet"
+              kind === "box" || kind === "bottomSheet" || kind === "sideSheet"
                 ? [
                     { key: "half", value: Math.round(frameH / 2) },
                     { key: "full", value: frameH },
@@ -739,6 +806,12 @@ export function PartInspector({
             )}
           </>,
         )}
+      {/* every other part with a box of its own takes the same corner control a box and a card have */}
+      {CORNER_KINDS.includes(kind) && kind !== "box" && kind !== "card" && kind !== "image" && (
+        <Section id="part-corners" icon="rounded_corner" title={t("cornerRadius", lang)} p={p}>
+          <CornerRows item={item} onChange={onChange} p={p} />
+        </Section>
+      )}
       {kind === "carousel" &&
         sizeSection(
           /* a carousel runs the width of the screen it is on: its height is the one measure its author sets */
@@ -791,6 +864,16 @@ export function PartInspector({
           </>,
         )}
 
+      {/* ---------- enabled or not, and a status colour ---------- */}
+      <Section id="part-status" icon="traffic" title={t("status", lang)} p={p}>
+        <StateRows item={item} onChange={onChange} p={p} />
+      </Section>
+
+      {/* ---------- what any part takes on top of its own look ---------- */}
+      <Section id="part-effects" icon="layers" title={t("effects", lang)} p={p}>
+        <EffectRows item={item} onChange={onChange} p={p} />
+      </Section>
+
       {onPlace && (
         <Section id="part-align" icon="grid_on" title={t("align", lang)} p={p}>
           <AlignBox key={item.id} onPlace={onPlace} p={p} />
@@ -819,7 +902,7 @@ export function PartInspector({
             <TriggerSection item={item} frame={frame} allFrames={allFrames} selfRect={selfRect} onChange={onChange} p={p} slot={`tab:${card}`} head={<CardStrip item={item} selected={card} onSelect={setCard} p={p} />} />
           ) : slots.length > 0 ? (
             /* a bar is tapped at its icons or along its entries: the row picks which place */
-            <TriggerSection item={item} frame={frame} allFrames={allFrames} selfRect={selfRect} onChange={onChange} p={p} slot={slotKey} head={<SlotStrip item={item} selected={slotKey} onSelect={setSlot} p={p} />} />
+            <TriggerSection item={item} frame={frame} allFrames={allFrames} selfRect={selfRect} onChange={onChange} p={p} slot={slotKey} head={<SlotStrip item={item} slots={slots} selected={slotKey} onSelect={setSlot} p={p} />} />
           ) : hasTrigger(kind) ? (
             <TriggerSection item={item} frame={frame} allFrames={allFrames} selfRect={selfRect} onChange={onChange} p={p} />
           ) : (

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Item, Kind } from "@/lib/tokens";
-import { RIPPLE_KINDS } from "@/lib/tokens";
+import { RIPPLE_KINDS, isInert, topBarTrailingOf } from "@/lib/tokens";
 import { AnimatePresence, animate, motion, useMotionValue, useTransform, useReducedMotion, useIsPresent } from "motion/react";
 import type { TargetAndTransition, Variants } from "motion/react";
 import {
@@ -20,7 +20,7 @@ import {
   Frame,
   GAP,
   Group,
-  NAV_BAR_H,
+  navInset,
   PHONE_H,
   PHONE_R,
   PHONE_W,
@@ -45,6 +45,14 @@ import {
   opensMenu,
   splitMenuHeight,
   splitOpens,
+  dropsMenu,
+  buttonMenu,
+  shownPartOf,
+  shownParts,
+  carriedBy,
+  overlayMotion,
+  paintOrder,
+  MENU_ITEM_H,
   fontFamilyOf,
   freeRadii,
   frameLengthOf,
@@ -53,6 +61,7 @@ import {
   groupBounds,
   groupsInFrame,
   isPhoneFrame,
+  frameIconOf,
   normalizeTheme,
   toggleIcon,
   uniformRadii,
@@ -73,6 +82,7 @@ import {
 import { Icon, M3Node, Ripples, contentColor, menuShutMs, rippleSize } from "./M3Node";
 import type { Ripple } from "./M3Node";
 import { IconBtn } from "./ui";
+import { SystemBars } from "./SystemBars";
 import { t, useLang } from "@/lib/i18n";
 import { constrainModalRails, modalRailOf, updateRail } from "@/lib/rail";
 import { pinOf } from "@/lib/tidy";
@@ -157,7 +167,7 @@ const screenVariants: Variants = {
 const TOGGLES = ["switch", "checkbox", "chip"] as const;
 /** parts that change under a tap rather than going anywhere: a switch, a toggle button, and a
  *  FAB with a menu, which opens where it stands */
-const flips = (it: Item) => (TOGGLES as readonly string[]).includes(it.kind) || !!it.toggle || hasMenu(it);
+const flips = (it: Item) => (TOGGLES as readonly string[]).includes(it.kind) || !!it.toggle || hasMenu(it) || buttonMenu(it);
 
 /** the look of a part after the visitor tapped it */
 function flippedLook(it: Item): Item {
@@ -232,7 +242,7 @@ function Tappable({
   /** this preview part is allowed to animate between measured and fixed widths */
   easeWidth?: boolean;
   /** keep visible parts interactive when their group's empty space lets input through */
-  pointerEvents?: "auto";
+  pointerEvents?: "auto" | "none";
 }) {
   const lang = useLang();
   const [pressed, setPressed] = useState(false);
@@ -508,7 +518,9 @@ function Tappable({
     /* the icons sit below the status-bar inset only where the bar has one (see sizeOf) */
     const inset = sizeOf(item, {}).h - topBarHeightOf(item);
     if (item.icon) slots.push({ key: "icon", style: { left: 4, top: inset + 8, width: 48, height: 48, borderRadius: 24 } });
-    if (item.icon2) slots.push({ key: "icon2", style: { right: 4, top: inset + 8, width: 48, height: 48, borderRadius: 24 } });
+    topBarTrailingOf(item).forEach((k, i) => {
+      if (item[k]) slots.push({ key: k, style: { right: 4 + i * 48, top: inset + 8, width: 48, height: 48, borderRadius: 24 } });
+    });
   }
   if (onSlot && item.kind === "searchBar") {
     /* the two icons at the ends of the bar, each under a round hit area the bar's height */
@@ -522,7 +534,7 @@ function Tappable({
   } else if (onSlot && (item.kind === "bottomNav" || item.kind === "tabs")) {
     const n = item.tabs?.length ?? 0;
     for (let i = 0; i < n; i++)
-      slots.push({ key: `tab:${i}`, style: { left: `${(i / n) * 100}%`, width: `${100 / n}%`, top: 0, bottom: item.kind === "bottomNav" ? NAV_BAR_H : 0, borderRadius: 16 } });
+      slots.push({ key: `tab:${i}`, style: { left: `${(i / n) * 100}%`, width: `${100 / n}%`, top: 0, bottom: item.kind === "bottomNav" ? navInset() : 0, borderRadius: 16 } });
   }
   if (onSlot && item.kind === "navRail") {
     const rail = railMetrics(item);
@@ -549,6 +561,20 @@ function Tappable({
         slots.push({ key: `tab:${i}`, style: { left: 0, right: 0, top: first + i * SPLIT_MENU_ITEM_H, height: SPLIT_MENU_ITEM_H } }),
       );
     }
+  }
+  /* a button's open sheet: each entry a place to tap, the button itself the part's own tap */
+  if (onSlot && buttonMenu(item) && fabMenuOpen(item)) {
+    const first = (menuRises(item) ? 0 : buttonHeightOf(item) + SPLIT_MENU_SHEET_GAP) + SPLIT_MENU_PAD;
+    (item.tabs ?? []).forEach((_, i) => slots.push({ key: `tab:${i}`, style: { left: 0, right: 0, top: first + i * SPLIT_MENU_ITEM_H, height: SPLIT_MENU_ITEM_H } }));
+  }
+  /* a menu part's entries, one 48dp row each inside its 8dp padding */
+  if (onSlot && item.kind === "menu") (item.tabs ?? []).forEach((_, i) => slots.push({ key: `tab:${i}`, style: { left: 0, right: 0, top: 8 + i * MENU_ITEM_H, height: MENU_ITEM_H } }));
+  /* a list item's icons are places of their own where they send a tap somewhere; the rest of the
+     row is the row's own tap */
+  if (onSlot && item.kind === "listItem") {
+    const top = (sizeOf(item, {}).h - 40) / 2;
+    if (item.icon && item.actions?.icon) slots.push({ key: "icon", style: { left: 16, top, width: 40, height: 40, borderRadius: 20 } });
+    if (item.icon2 && !item.switch && item.actions?.icon2) slots.push({ key: "icon2", style: { right: 6, top, width: 40, height: 40, borderRadius: 20 } });
   }
   if (onSlot && item.kind === "fabMenu") {
     /* the pills hug their text on the right; the hit area covers the right part of the row */
@@ -621,8 +647,8 @@ function Tappable({
               ? item.tabs?.[tab]?.label || `${tab + 1}`
               : s.key === "icon"
                 ? (item.icon ?? s.key)
-                : s.key === "icon2"
-                  ? (item.icon2 ?? s.key)
+                : s.key === "icon2" || s.key === "icon3" || s.key === "icon4"
+                  ? (item[s.key] ?? s.key)
                   : s.key;
         return <button
           key={s.key}
@@ -779,7 +805,11 @@ function Screen({
      (a screen opened again starts with them shown) */
   const [times, setTimes] = useState<Record<string, TimeState>>({});
   const [closing, setClosing] = useState<Set<string>>(() => new Set());
-  const [closed, setClosed] = useState<Set<string>>(() => new Set());
+  /* the parts a tap on this screen brings up -- a dialog, a menu, a sheet -- wait hidden until then */
+  const targets = useMemo(() => shownParts(groups.flatMap((g) => g.items)), [groups]);
+  const [closed, setClosed] = useState<Set<string>>(() => new Set(targets));
+  /* what is laid on a part a tap brings up goes with it: hidden while it is, up with it */
+  const carried = useMemo(() => carriedBy(groups, targets, widths), [groups, targets, widths]);
   const bodyScrollTop = useRef(0);
   const pointerScroll = useRef(false);
   const [railStates, setRailStates] = useState<Record<string, boolean>>({});
@@ -821,8 +851,32 @@ function Screen({
         next.delete(id);
         return next;
       });
-    }, reducedMotion ? 0 : 150);
+    }, reducedMotion ? 0 : OVERLAY_OUT_MS);
   };
+  /* in: from the start of its motion to where it rests; out: back to the start, then gone */
+  const overlayStyle = (m: { transform: string; opacity: number }, out: boolean): React.CSSProperties =>
+    reducedMotion
+      ? {}
+      : out
+        ? { transform: m.transform, opacity: m.opacity, transition: `transform ${OVERLAY_OUT_MS}ms cubic-bezier(0.3, 0, 0.8, 0.15), opacity ${OVERLAY_OUT_MS}ms` }
+        : ({ "--m3-in-t": m.transform, "--m3-in-o": m.opacity, animation: `m3-overlay-in ${OVERLAY_IN_MS}ms cubic-bezier(0.05, 0.7, 0.1, 1)` } as React.CSSProperties);
+  /* what a tap does: bring a part on this screen up, or send it away when it is up, or else go
+   * wherever the action leads */
+  const run = (a: Action) => {
+    const id = shownPartOf(a);
+    if (!id) return onAction(a);
+    if (!closed.has(id)) return closePart(id);
+    setClosed((s) => {
+      const next = new Set(s);
+      next.delete(id);
+      return next;
+    });
+  };
+  const partOf = (id: string) => groups.flatMap((g) => g.items).find((it) => it.id === id);
+  /* the parts brought up and standing open: a tap anywhere else sends them away, over a scrim
+   * where one of them is modal */
+  const raisedIds = [...targets].filter((id) => !closed.has(id));
+  const modalUp = raisedIds.some((id) => ["dialog", "bottomSheet", "sideSheet", "datePicker", "timePicker"].includes(partOf(id)?.kind ?? ""));
   /* a navigation bar that hides on scroll takes what floats over it at the foot along: a FAB
    * above it moves down by the bar's height and comes back up with it, so it keeps its place
    * above the bar's top edge */
@@ -986,13 +1040,17 @@ function Screen({
           style={{ position: "absolute", inset: 0, border: 0, padding: 0, background: "rgba(0,0,0,0.32)", zIndex: 3 }}
         />}
       </AnimatePresence>
-      {inBody(shownGroups.map((g) => {
+      {inBody(paintOrder(shownGroups, widths).filter((g) => !closed.has(carried.get(g.id) ?? "")).map((g) => {
+        const holder = carried.get(g.id);
+        /* raised over the scrim with its holder, and coming in and going away with it */
+        const holderItem = holder ? partOf(holder) : undefined;
+        const withHolder = holderItem ? { zIndex: 7, ...overlayStyle(overlayMotion(holderItem, widths, true), closing.has(holderItem.id)) } : null;
         /* a FAB opens its menu out of itself: the run hangs from the button's own bottom right,
          * so the entries rise above it and the button stays where the author put it */
         const fabCorner = g.items.length === 1 && hasMenu(g.items[0]) ? sizeOf({ ...g.items[0], [fabOpen]: undefined }, widths) : null;
         /* a split button whose menu rises hangs from its own bottom edge, so the button itself
            stays where the author put it and the sheet grows into the room above */
-        const rising = g.items.length === 1 && splitOpens(g.items[0]) && flipped.has(g.items[0].id) && splitMenuRisesAt(g.items[0], g.y, frame);
+        const rising = g.items.length === 1 && dropsMenu(g.items[0]) && flipped.has(g.items[0].id) && splitMenuRisesAt(g.items[0], g.y, frame);
         const riseH = rising ? sizeOf({ ...g.items[0], [fabOpen]: undefined }, widths).h : 0;
         // A hidden bar leaves its layout slot behind. Let input reach the body through
         // that slot and the group's empty space; visible siblings opt back in below.
@@ -1011,19 +1069,20 @@ function Screen({
           inert={hasModal && !g.items.some((it) => modalIds.has(it.id))}
           style={
             g.free
-              ? { position: "absolute", left: g.x - frame.x, top: g.y - frame.y - lift(g), ...follow, pointerEvents: passThrough ? "none" : undefined, zIndex: g.items.some((it) => modalIds.has(it.id)) ? 4 : g.items.some((it) => it.id === menuId) ? 2 : undefined }
+              ? { position: "absolute", left: g.x - frame.x, top: g.y - frame.y - lift(g), ...follow, pointerEvents: passThrough ? "none" : undefined, zIndex: g.items.some((it) => raisedIds.includes(it.id)) ? 7 : g.items.some((it) => modalIds.has(it.id)) ? 4 : g.items.some((it) => it.id === menuId) ? 2 : undefined, ...withHolder }
               : {
                   position: "absolute",
                   left: g.x - frame.x + (fabCorner?.w ?? 0),
                   top: g.y - frame.y - lift(g) + (fabCorner?.h ?? riseH),
                   translate: fabCorner ? "-100% -100%" : rising ? "0 -100%" : undefined,
-                  zIndex: g.items.some((it) => modalIds.has(it.id)) ? 4 : fabCorner ? 3 : g.items.some((it) => it.id === menuId || (splitOpens(it) && flipped.has(it.id))) ? 2 : undefined,
+                  zIndex: g.items.some((it) => raisedIds.includes(it.id)) ? 7 : g.items.some((it) => modalIds.has(it.id)) ? 4 : fabCorner ? 3 : g.items.some((it) => it.id === menuId || (dropsMenu(it) && flipped.has(it.id))) ? 2 : undefined,
                   display: "flex",
                   flexDirection: g.axis === "x" ? "row" : "column",
                   alignItems: g.axis === "x" ? "center" : "stretch",
                   gap: GAP,
                   ...follow,
                   pointerEvents: passThrough ? "none" : undefined,
+                  ...withHolder,
                 }
           }
         >
@@ -1053,7 +1112,7 @@ function Screen({
             if (closed.has(it.id)) return null;
             let shown = flipped.has(it.id) ? flippedLook(it) : it;
             /* the menu drops below the button, or rises above it where the screen runs out */
-            if (splitOpens(shown) && flipped.has(it.id)) shown = { ...shown, [menuUp]: splitMenuRisesAt(it, g.y, frame) };
+            if (dropsMenu(shown) && flipped.has(it.id)) shown = { ...shown, [menuUp]: splitMenuRisesAt(it, g.y, frame) };
             if (it.kind === "navRail" && pins.has(g.id) && (shown.size2 ?? 0) > viewH) shown = { ...shown, size2: viewH };
             if (it.kind === "slider" && values[it.id] !== undefined) shown = { ...shown, value: values[it.id] };
             if (it.kind === "select" && values[it.id] !== undefined) shown = { ...shown, selected: values[it.id] };
@@ -1078,7 +1137,7 @@ function Screen({
               act || flips(it)
                 ? () => {
                     if (flips(it)) onFlip(it.id);
-                    if (act) onAction(act);
+                    if (act) run(act);
                   }
                 : undefined;
             const slotActions = it.actions;
@@ -1094,8 +1153,10 @@ function Screen({
                 railAnimating={railMotion?.items.has(it.id)}
                 onTap={tap}
                 onSlot={
-                  slotActions || navKind || it.kind === "splitButton"
+                  slotActions || navKind || dropsMenu(it) || targets.has(it.id)
                     ? (slot, animate) => {
+                        /* a menu brought up by a tap goes away once one of its entries is chosen */
+                        if (targets.has(it.id) && slot.startsWith("tab:")) closePart(it.id);
                         /* the half with the words does what the button itself does, and a menu
                            standing open gives way to it */
                         if (it.kind === "splitButton" && slot === SPLIT_MAIN_SLOT) {
@@ -1108,7 +1169,7 @@ function Screen({
                           onFlip(it.id);
                           return;
                         }
-                        if (splitOpens(it) && flipped.has(it.id) && slot.startsWith("tab:")) onFlip(it.id);
+                        if (dropsMenu(it) && flipped.has(it.id) && slot.startsWith("tab:")) onFlip(it.id);
                         /* a tapped destination lights up where it opens nothing; where it opens a
                            screen, that screen's bar shows the destination its author chose, or the
                            tapped one when the author chose none */
@@ -1118,7 +1179,7 @@ function Screen({
                           if (a) onValue(`${navKey}:opened:${a.to}`, Number(slot.slice(4)));
                         }
                         if (modalIds.has(it.id)) closeRails(animate);
-                        if (a) onAction(a);
+                        if (a) run(a);
                       }
                     : undefined
                 }
@@ -1129,11 +1190,11 @@ function Screen({
                 onRailToggle={it.kind === "navRail" && isWideRail(it) ? (animate) => changeRail(it.id, !it.railExpanded, animate) : undefined}
                 panY={scrolls && !pins.has(g.id)}
                 easeWidth={eases}
-                pointerEvents={passThrough && !scrollingNav ? "auto" : undefined}
+                pointerEvents={isInert(it) ? "none" : passThrough && !scrollingNav ? "auto" : undefined}
               />
             );
             /* a dialog or a picker answers its own controls: Cancel and OK close it, and a time picker is set */
-            const surfaced = surfaceOf(it) ? (
+            const surfacedRaw = surfaceOf(it) ? (
               <Surface
                 key={it.id}
                 item={it}
@@ -1142,7 +1203,7 @@ function Screen({
                 onClose={() => closePart(it.id)}
                 onOk={() => {
                   closePart(it.id);
-                  if (act) onAction(act);
+                  if (act) run(act);
                 }}
                 closing={closing.has(it.id)}
                 reducedMotion={!!reducedMotion}
@@ -1150,6 +1211,12 @@ function Screen({
                 {node}
               </Surface>
             ) : node;
+            /* a part a tap brings up rises, slides or grows in, and goes the same way it came */
+            const moving = targets.has(it.id) ? (
+              <div key={it.id} style={{ flex: "0 0 auto", ...overlayStyle(overlayMotion(it, widths), closing.has(it.id)) }}>
+                {surfacedRaw}
+              </div>
+            ) : surfacedRaw;
             /* Keep the authored width as a right-aligned slot. The visual can then narrow from
              * its left edge while its right edge stays exactly where the author placed it. */
             const anchored = eases
@@ -1158,10 +1225,10 @@ function Screen({
                     key={it.id}
                     style={{ width: sizeOf(it, widths).w, display: "flex", justifyContent: "flex-end", flex: "0 0 auto" }}
                   >
-                    {surfaced}
+                    {moving}
                   </div>
                 )
-              : surfaced;
+              : moving;
             // Leave the destinations in the accessibility tree, including while offscreen.
             // Focusing one reveals it immediately, before the next paint.
             const content = scrollingNav ? (
@@ -1191,9 +1258,25 @@ function Screen({
         </div>
         );
       }))}
+      {raisedIds.length > 0 && (
+        <div
+          aria-hidden
+          data-shown-scrim
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            raisedIds.forEach(closePart);
+          }}
+          style={{ position: "absolute", inset: 0, zIndex: 6, background: modalUp ? "rgba(0,0,0,0.32)" : "transparent", animation: reducedMotion ? undefined : `m3e-fadein ${OVERLAY_IN_MS}ms`, opacity: raisedIds.every((id) => closing.has(id)) ? 0 : 1, transition: `opacity ${OVERLAY_OUT_MS}ms` }}
+        />
+      )}
+      <SystemBars frame={frame} p={p} />
     </div>
   );
 }
+
+/** how long a sheet or a dialog takes to come in, and to go away (M3's emphasized easing) */
+const OVERLAY_IN_MS = 350;
+const OVERLAY_OUT_MS = 200;
 
 /** the screen being pulled in by a swipe, and the slide it arrives with */
 type Peek = { frameId: string; t: Transition };
@@ -1738,7 +1821,7 @@ export function Preview({
                         }}
                       >
                         <span style={{ width: 18, display: "inline-flex" }}>
-                          {on ? <Icon name="check" size={18} /> : <Icon name={isPhoneFrame(f) ? "smartphone" : "desktop_windows"} size={18} />}
+                          {on ? <Icon name="check" size={18} /> : <Icon name={frameIconOf(f)} size={18} />}
                         </span>
                         {f.name || t("screen", lang)}
                       </button>

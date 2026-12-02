@@ -3,6 +3,11 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
+  ELEVATIONS,
+  tabStyleOf,
+  tabsWithIcons,
+  STATUS_ICON,
+  statusPalette,
   FAB_MENU_CLOSE,
   FAB_MENU_GAP,
   FAB_MENU_ITEM_H,
@@ -10,7 +15,7 @@ import {
   Item,
   Kind,
   MEASURED,
-  NAV_BAR_H,
+  navInset,
   Palette,
   Radii,
   R_INNER,
@@ -67,6 +72,12 @@ import {
   TOP_BAR_SIZES,
   topBarHeightOf,
   topBarFontOf,
+  isRichTooltip,
+  dropsMenu,
+  menuOpenIcon,
+  MENU_ITEM_H,
+  TOOLTIP_PLAIN_H,
+  topBarTrailingOf,
 } from "@/lib/tokens";
 import { CircularProgress, LinearProgress, LoadingIndicator } from "./Loading";
 import { CarouselBody, DatePickerBody, TimePickerBody } from "./Pickers";
@@ -241,6 +252,7 @@ const NO_BOX: Kind[] = [
   "splitButton",
   "fabMenu",
   "carousel",
+  "badge",
 ];
 
 /** Padding follows M3: icon+label is tighter than label alone. */
@@ -409,10 +421,13 @@ function CheckboxContent({ item, p }: { item: Item; p: Palette }) {
 function TextContent({ item, p }: { item: Item; p: Palette }) {
   const w = useWeight();
   const fs = item.size ?? 28;
+  /* given a width, the line sits in it where it was aligned, and runs out in an ellipsis */
+  const boxed = !!item.textWidth;
   return (
     <span
       style={{
-        display: "inline-block",
+        display: boxed ? "block" : "inline-block",
+        ...(boxed ? { width: "100%", textAlign: item.textAlign ?? "start", overflow: "hidden", textOverflow: "ellipsis", boxSizing: "border-box" } : {}),
         fontSize: fs,
         lineHeight: 1.3,
         fontWeight: item.bold ? w(700, 800) : w(400, fs >= 22 ? 600 : 500),
@@ -523,6 +538,36 @@ function useOpenPhase(shown: boolean): "shut" | "open" | "closing" {
   return phase;
 }
 
+/** A button or icon button with its menu open: the box around the part goes transparent to make
+ *  room for the sheet, so the button paints its own face, as it is drawn shut. */
+function MenuButtonFace({ item: shut, p, open }: { item: Item; p: Palette; open: boolean }) {
+  /* open, it wears the icon and the style the author gave it for while the menu shows */
+  const item = open ? { ...shut, icon: menuOpenIcon(shut), variant: shut.openVariant ?? shut.variant } : shut;
+  const h = buttonHeightOf(item);
+  const icon = item.kind === "iconButton";
+  return (
+    <span
+      className="m3-size-ease"
+      style={{
+        ...variantStyle(item.variant, p),
+        transition: "background-color 160ms, color 160ms",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        height: h,
+        width: icon ? h : item.size,
+        borderRadius: baseRadii(item).tl,
+        boxShadow: variantShadow(item.variant),
+        boxSizing: "border-box",
+        overflow: "hidden",
+        position: "relative",
+      }}
+    >
+      {icon ? item.icon && <Icon name={item.icon} size={buttonMetrics(h).icon} fill={item.variant === "filled"} /> : <ButtonContent item={item} />}
+    </span>
+  );
+}
+
 /** A split button with its menu open: the button where the author put it, and the sheet of
  *  entries beside it -- below the button where the screen has room, above it where it does not.
  *  The sheet grows out of the edge nearest the button, so the two read as one gesture. */
@@ -595,7 +640,7 @@ function SplitMenuContent({ item, p, shown = true }: { item: Item; p: Palette; s
       {up && sheet}
       {/* the button keeps its own width whatever the sheet under it comes to */}
       <span style={{ alignSelf: "flex-start" }}>
-        <SplitButtonContent item={item} p={p} open={open} />
+        {item.kind === "splitButton" ? <SplitButtonContent item={item} p={p} open={open} /> : <MenuButtonFace item={item} p={p} open={open} />}
       </span>
       {!up && sheet}
     </div>
@@ -627,9 +672,50 @@ function RadioContent({ item, p }: { item: Item; p: Palette }) {
   );
 }
 
+/** A badge: a 6dp dot when it has no text, a 16dp pill with the count otherwise. */
+function BadgeContent({ item, p }: { item: Item; p: Palette }) {
+  const text = item.label.trim();
+  if (!text) return <span style={{ display: "inline-block", width: 6, height: 6, borderRadius: 3, background: p.error }} />;
+  return (
+    <span
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        minWidth: 16,
+        height: 16,
+        padding: "0 4px",
+        borderRadius: 8,
+        boxSizing: "border-box",
+        background: p.error,
+        color: p.onError,
+        fontSize: 11,
+        fontWeight: 500,
+        lineHeight: 1,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {text}
+    </span>
+  );
+}
+
+/** A tooltip: one line of bodySmall when plain; a subhead over two lines of body when rich. */
+function TooltipContent({ item, p }: { item: Item; p: Palette }) {
+  const w = useWeight();
+  if (!isRichTooltip(item))
+    return <span style={{ display: "inline-flex", alignItems: "center", height: TOOLTIP_PLAIN_H, padding: "0 8px", fontSize: 12, whiteSpace: "nowrap" }}>{item.label}</span>;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 4, padding: "12px 16px", height: "100%", boxSizing: "border-box", color: p.onSurfaceVariant }}>
+      {item.label.trim() && <div style={{ fontSize: 14, lineHeight: "20px", fontWeight: w(500, 700), ...ellipsis }}>{item.label}</div>}
+      <div style={{ fontSize: 14, lineHeight: "20px", overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>{item.supporting}</div>
+    </div>
+  );
+}
+
 /** Content for kinds that size to their text; rendered again offscreen to measure. */
 export function MeasuredContent({ item, p }: { item: Item; p: Palette }) {
-  if (menuOpen(item)) return item.kind === "splitButton" ? <SplitMenuContent item={item} p={p} /> : <FabMenuContent item={item} p={p} />;
+  if (menuOpen(item)) return dropsMenu(item) ? <SplitMenuContent item={item} p={p} /> : <FabMenuContent item={item} p={p} />;
   switch (item.kind) {
     case "button":
       return <ButtonContent item={item} />;
@@ -649,6 +735,10 @@ export function MeasuredContent({ item, p }: { item: Item; p: Palette }) {
       return <RadioContent item={item} p={p} />;
     case "fabMenu":
       return <FabMenuContent item={item} p={p} />;
+    case "badge":
+      return <BadgeContent item={item} p={p} />;
+    case "tooltip":
+      return <TooltipContent item={item} p={p} />;
     default:
       return null;
   }
@@ -836,8 +926,10 @@ function FabMenuContent({ item, p, shown = true }: { item: Item; p: Palette; sho
               : { duration: MENU_BUTTON_SHUT, ease: MENU_EASE, delay: menuButtonWait(item) }
         }
         style={{
-          /* the button the menu hangs off is the FAB itself, wearing the icon that shuts it */
-          ...variantStyle(item.variant, p),
+          /* the button the menu hangs off is the FAB itself, wearing the icon that shuts it, and
+             the style the author gave it for while the menu is open */
+          ...variantStyle(open ? (item.openVariant ?? item.variant) : item.variant, p),
+          transition: reducedMotion ? undefined : "background-color 160ms, color 160ms",
           transformOrigin: "100% 100%",
           width: extended ? undefined : FAB_MENU_CLOSE,
           height: extended ? extendedFabHeight(item) : FAB_MENU_CLOSE,
@@ -862,7 +954,7 @@ function FabMenuContent({ item, p, shown = true }: { item: Item; p: Palette; sho
             transition={reducedMotion ? { duration: 0 } : { duration: 0.1, delay: open ? 0.04 : 0 }}
             style={{ gridArea: "1 / 1", display: "grid", placeItems: "center" }}
           >
-            <Icon name="close" size={24} />
+            {menuOpenIcon(item) && <Icon name={menuOpenIcon(item)!} size={24} />}
           </motion.span>
           {item.icon && (
             <motion.span
@@ -881,13 +973,18 @@ function FabMenuContent({ item, p, shown = true }: { item: Item; p: Palette; sho
   );
 }
 
+/** the line along the foot of a filled or underlined field: thicker with a status, dashed when read-only */
+function FieldLine({ item, color }: { item: Item; color: string }) {
+  return <span style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 0, borderTop: `${item.status ? 2 : 1}px ${item.state === "readOnly" ? "dashed" : "solid"} ${color}` }} />;
+}
+
 function Body({ item, p, tabScroll, menuShown }: { item: Item; p: Palette; tabScroll?: number; menuShown?: boolean }) {
   const lang = useLang();
   const w = useWeight();
   const hasLabel = item.label.trim().length > 0;
   const hasSupporting = !!item.supporting?.trim();
 
-  if (menuOpen(item)) return item.kind === "splitButton" ? <SplitMenuContent item={item} p={p} shown={menuShown} /> : <FabMenuContent item={item} p={p} shown={menuShown} />;
+  if (menuOpen(item)) return dropsMenu(item) ? <SplitMenuContent item={item} p={p} shown={menuShown} /> : <FabMenuContent item={item} p={p} shown={menuShown} />;
   if (MEASURED.includes(item.kind)) return <MeasuredContent item={item} p={p} />;
 
   switch (item.kind) {
@@ -903,6 +1000,29 @@ function Body({ item, p, tabScroll, menuShown }: { item: Item; p: Palette; tabSc
               opacity: 0.4,
             }}
           />
+        </div>
+      );
+
+    case "sideSheet":
+      /* the headline and the close button; whatever the sheet holds is laid over it */
+      return (
+        <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "16px 12px 16px 24px", color: onToken(item.fill ?? "surfaceContainerLow", p) }}>
+          <div style={{ flex: 1, minWidth: 0, fontSize: 22, fontWeight: w(400, 600), ...ellipsis }}>{item.label}</div>
+          <div style={{ width: 48, height: 48, display: "grid", placeItems: "center", flex: "0 0 auto" }}>
+            <Icon name="close" size={24} />
+          </div>
+        </div>
+      );
+
+    case "menu":
+      return (
+        <div style={{ padding: "8px 0" }}>
+          {(item.tabs ?? []).map((tab, i) => (
+            <div key={i} style={{ display: "flex", alignItems: "center", gap: 12, height: MENU_ITEM_H, padding: "0 12px", fontSize: 14, fontWeight: w(500, 700), whiteSpace: "nowrap", boxSizing: "border-box" }}>
+              {tab.icon && <Icon name={tab.icon} size={24} color={p.onSurfaceVariant} />}
+              <span style={ellipsis}>{tab.label}</span>
+            </div>
+          ))}
         </div>
       );
 
@@ -942,15 +1062,22 @@ function Body({ item, p, tabScroll, menuShown }: { item: Item; p: Palette; tabSc
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 4, padding: "0 4px", height: 64, flex: "0 0 auto" }}>
-            <div style={{ width: 48, height: 48, display: "grid", placeItems: "center", flex: "0 0 auto" }}>
-              {item.icon && <Icon name={item.icon} size={24} color={p.onSurface} />}
-            </div>
+            {/* no leading icon: the title starts 16dp in (the row's 4 plus 12), as M3 has it */}
+            {item.icon ? (
+              <div style={{ width: 48, height: 48, display: "grid", placeItems: "center", flex: "0 0 auto" }}>
+                <Icon name={item.icon} size={24} color={p.onSurface} />
+              </div>
+            ) : (
+              <div style={{ width: 8, flex: "0 0 auto" }} />
+            )}
             <div className="m3-size-ease" style={{ flex: 1, minWidth: 0, fontSize: tall ? 0 : font, opacity: tall ? 0 : 1, fontWeight: w(400, 600), color: p.onSurface, transition: "opacity 200ms", ...ellipsis }}>
               {item.label}
             </div>
-            <div style={{ width: 48, height: 48, display: "grid", placeItems: "center", flex: "0 0 auto" }}>
-              {item.icon2 && <Icon name={item.icon2} size={24} color={p.onSurfaceVariant} />}
-            </div>
+            {topBarTrailingOf(item).reverse().map((k) => (
+              <div key={k} style={{ width: 48, height: 48, display: "grid", placeItems: "center", flex: "0 0 auto" }}>
+                {item[k] && <Icon name={item[k]!} size={24} color={p.onSurfaceVariant} />}
+              </div>
+            ))}
           </div>
           {tall && (
             <div className="m3-size-ease" style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "flex-end", padding: "0 16px 24px", fontSize: font, lineHeight: 1.2, fontWeight: w(400, 600), color: p.onSurface, ...ellipsis }}>
@@ -1168,54 +1295,68 @@ function Body({ item, p, tabScroll, menuShown }: { item: Item; p: Palette; tabSc
       );
 
     case "textField": {
-      const filled = item.variant === "filled";
+      /* M3's two field states: empty, the label rests where the words go; filled in, it floats
+       * above them. A status paints the label, the line and the supporting text in its colour (the
+       * part's palette carries it as primary), with its icon at the end. */
+      /* every look but outlined keeps its floating label inside the box; filled and underlined
+       * carry a line along the bottom */
+      const filled = item.variant !== "outlined";
+      const lined = item.variant === "filled" || item.variant === "text";
+      const value = item.text?.trim() ? item.text : "";
+      const floats = !!value && hasLabel;
+      const accent = item.status ? p.primary : p.onSurfaceVariant;
+      const trailing = item.status ? STATUS_ICON[item.status] : item.icon2;
       return (
         <div style={{ position: "relative", height: "100%" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "0 16px", height: "100%" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, padding: `0 ${trailing ? 12 : 16}px 0 ${item.icon ? 12 : 16}px`, height: "100%" }}>
             {item.icon && <Icon name={item.icon} size={24} color={p.onSurfaceVariant} />}
-            <span style={{ flex: 1, minWidth: 0, fontSize: 16, color: p.onSurfaceVariant, ...ellipsis }}>
-              {filled ? "" : ""}
+            <span
+              style={{
+                flex: 1,
+                minWidth: 0,
+                fontSize: 16,
+                lineHeight: "24px",
+                color: value ? p.onSurface : accent,
+                paddingTop: floats && filled ? 16 : 0,
+                ...ellipsis,
+              }}
+            >
+              {value || item.label}
             </span>
+            {trailing && <Icon name={trailing} size={24} color={accent} />}
           </div>
-          {hasLabel && (
+          {floats && (
             <span
               style={{
                 position: "absolute",
-                left: item.icon ? 52 : 16,
+                left: item.icon ? 48 : 16,
                 top: filled ? 8 : -8,
+                maxWidth: `calc(100% - ${item.icon ? 64 : 32}px)`,
                 fontSize: 12,
                 lineHeight: "16px",
-                color: p.primary,
+                color: accent,
                 background: filled ? "transparent" : p.surface,
                 padding: filled ? 0 : "0 4px",
                 marginLeft: filled ? 0 : -4,
+                ...ellipsis,
               }}
             >
               {item.label}
             </span>
           )}
-          {filled && (
-            <span
-              style={{
-                position: "absolute",
-                left: 0,
-                right: 0,
-                bottom: 0,
-                height: 2,
-                background: p.primary,
-              }}
-            />
-          )}
+          {lined && <FieldLine item={item} color={accent} />}
           {hasSupporting && (
             <span
               style={{
                 position: "absolute",
                 left: 16,
+                right: 16,
                 top: "100%",
                 marginTop: 4,
                 fontSize: 12,
-                color: p.onSurfaceVariant,
-                whiteSpace: "nowrap",
+                lineHeight: "16px",
+                color: accent,
+                ...ellipsis,
               }}
             >
               {item.supporting}
@@ -1228,8 +1369,10 @@ function Body({ item, p, tabScroll, menuShown }: { item: Item; p: Palette; tabSc
     case "select": {
       /* a closed dropdown: the chosen option is the value and the label floats; with
        * nothing chosen the label sits in the field */
-      const filled = item.variant === "filled";
+      const filled = item.variant !== "outlined";
+      const lined = item.variant === "filled" || item.variant === "text";
       const value = item.selected === undefined ? undefined : item.tabs?.[item.selected]?.label;
+      const accent = item.status ? p.primary : p.onSurfaceVariant;
       return (
         <div style={{ position: "relative", height: "100%" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "0 12px 0 16px", height: "100%" }}>
@@ -1237,7 +1380,9 @@ function Body({ item, p, tabScroll, menuShown }: { item: Item; p: Palette; tabSc
             <span style={{ flex: 1, minWidth: 0, fontSize: 16, color: value ? p.onSurface : p.onSurfaceVariant, paddingTop: value && filled ? 16 : 0, ...ellipsis }}>
               {value ?? item.label}
             </span>
-            <Icon name="arrow_drop_down" size={24} color={p.onSurfaceVariant} />
+            {item.status && <Icon name={STATUS_ICON[item.status]} size={24} color={accent} />}
+            {/* a read-only dropdown opens nothing, so it shows no arrow */}
+            {item.state !== "readOnly" && <Icon name="arrow_drop_down" size={24} color={p.onSurfaceVariant} />}
           </div>
           {value && hasLabel && (
             <span
@@ -1247,7 +1392,7 @@ function Body({ item, p, tabScroll, menuShown }: { item: Item; p: Palette; tabSc
                 top: filled ? 8 : -8,
                 fontSize: 12,
                 lineHeight: "16px",
-                color: p.onSurfaceVariant,
+                color: accent,
                 background: filled ? "transparent" : p.surface,
                 padding: filled ? 0 : "0 4px",
                 marginLeft: filled ? 0 : -4,
@@ -1256,9 +1401,9 @@ function Body({ item, p, tabScroll, menuShown }: { item: Item; p: Palette; tabSc
               {item.label}
             </span>
           )}
-          {filled && <span style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 1, background: p.onSurfaceVariant }} />}
+          {lined && <FieldLine item={item} color={accent} />}
           {hasSupporting && (
-            <span style={{ position: "absolute", left: 16, top: "100%", marginTop: 4, fontSize: 12, color: p.onSurfaceVariant, whiteSpace: "nowrap" }}>
+            <span style={{ position: "absolute", left: 16, right: 16, top: "100%", marginTop: 4, fontSize: 12, color: accent, ...ellipsis }}>
               {item.supporting}
             </span>
           )}
@@ -1507,7 +1652,7 @@ function Body({ item, p, tabScroll, menuShown }: { item: Item; p: Palette; tabSc
             alignItems: "center",
             justifyContent: "space-around",
             height: "100%",
-            padding: `0 4px ${NAV_BAR_H}px`,
+            padding: `0 4px ${navInset()}px`,
             boxSizing: "border-box",
             position: "relative",
           }}
@@ -1618,6 +1763,8 @@ function Body({ item, p, tabScroll, menuShown }: { item: Item; p: Palette; tabSc
     case "tabs": {
       const tabs = item.tabs ?? [];
       const scroll = isScrollableTabs(item);
+      const look = tabStyleOf(item);
+      const iconed = tabsWithIcons(item);
       const offset = tabScroll ?? tabScrollOffset(item, sizeOf(item, {}).w);
       return (
         <div style={{ display: "flex", alignItems: "stretch", height: "100%", position: "relative", overflow: "hidden" }}>
@@ -1634,34 +1781,43 @@ function Body({ item, p, tabScroll, menuShown }: { item: Item; p: Palette; tabSc
                   display: "flex",
                   flexDirection: "column",
                   alignItems: "center",
-                  justifyContent: "flex-end",
+                  justifyContent: look === "pill" ? "center" : "flex-end",
                   position: "relative",
-                  padding: "0 8px",
+                  padding: look === "pill" ? "6px 4px" : "0 8px",
                 }}
               >
+                {/* the pill stands behind the selected tab's icon and label */}
+                {on && look === "pill" && <span style={{ position: "absolute", inset: "6px 4px", borderRadius: 999, background: p.secondaryContainer }} />}
+                {tab.icon && (
+                  <span style={{ position: "relative", display: "flex", marginBottom: look === "pill" ? 0 : 2 }}>
+                    <Icon name={tab.icon} size={24} color={on ? (look === "pill" ? p.onSecondaryContainer : p.primary) : p.onSurfaceVariant} fill={on} />
+                  </span>
+                )}
                 <span
                   style={{
+                    position: "relative",
                     fontSize: 14,
                     fontWeight: w(500, 700),
-                    color: on ? p.primary : p.onSurfaceVariant,
-                    padding: "0 4px 14px",
+                    color: on ? (look === "pill" ? p.onSecondaryContainer : look === "secondary" ? p.onSurface : p.primary) : p.onSurfaceVariant,
+                    padding: look === "pill" ? "0 8px" : `0 4px ${iconed ? 10 : 14}px`,
                     maxWidth: "100%",
                     ...ellipsis,
                   }}
                 >
                   {tab.label}
                 </span>
-                {on && (
+                {on && look !== "pill" && (
                   <span
                     style={{
                       position: "absolute",
                       left: "50%",
                       bottom: 0,
                       transform: "translateX(-50%)",
-                      width: `calc(100% - 24px)`,
-                      height: 3,
-                      borderTopLeftRadius: 3,
-                      borderTopRightRadius: 3,
+                      /* primary: a 3dp line under the label; secondary: 2dp across the whole tab */
+                      width: look === "secondary" ? "100%" : `calc(100% - 24px)`,
+                      height: look === "secondary" ? 2 : 3,
+                      borderTopLeftRadius: look === "secondary" ? 0 : 3,
+                      borderTopRightRadius: look === "secondary" ? 0 : 3,
                       background: p.primary,
                     }}
                   />
@@ -1669,7 +1825,7 @@ function Body({ item, p, tabScroll, menuShown }: { item: Item; p: Palette; tabSc
               </div>
             );
           })}
-          <span style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 1, background: p.outlineVariant }} />
+          {look !== "pill" && <span style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 1, background: p.outlineVariant }} />}
         </div>
       );
     }
@@ -1697,15 +1853,39 @@ export function contentColor(item: Item, p: Palette): string {
   return typeof c === "string" ? c : p.onSurface;
 }
 
-/** how the part's box is painted: the panel paints its style cells with the same answer */
+/** How opaque the part is drawn, and greyed when disabled: M3 draws a disabled part's content at
+ *  38%, and grey takes the colour out of it whatever role it was painted in. */
+function stateLook(item: Item): React.CSSProperties {
+  const opacity = ((item.opacity ?? 100) / 100) * (item.state === "disabled" ? 0.38 : 1);
+  return { opacity: opacity === 1 ? undefined : opacity, filter: item.state === "disabled" ? "grayscale(1)" : undefined };
+}
+
+/** whether the part draws a box of its own, so a border and a shadow have something to go round */
+export const paintsBox = (kind: Kind) => !NO_BOX.includes(kind);
+
+/** how the part's box is painted: the panel paints its style cells with the same answer. A
+ *  border the author set replaces the one its kind gives it. */
 export function boxStyle(item: Item, p: Palette): React.CSSProperties {
+  const base = kindBoxStyle(item, p);
+  if (item.borderWidth === undefined || !paintsBox(item.kind) || menuOpen(item)) return base;
+  return { ...base, border: item.borderWidth ? `${item.borderWidth}px solid ${p[item.borderColor ?? "outline"]}` : "none" };
+}
+
+function kindBoxStyle(item: Item, p: Palette): React.CSSProperties {
   if (NO_BOX.includes(item.kind) || menuOpen(item)) return { background: "transparent", border: "none" };
   switch (item.kind) {
     case "box":
-    case "bottomSheet": {
+    case "bottomSheet":
+    case "sideSheet": {
       const t = item.fill ?? "surfaceContainerLow";
       return { background: p[t], color: onToken(t, p), border: "none" };
     }
+    case "tooltip":
+      return isRichTooltip(item)
+        ? { background: p.surfaceContainer, border: "none", color: p.onSurfaceVariant }
+        : { background: p.inverseSurface, border: "none", color: p.inverseOnSurface };
+    case "menu":
+      return { background: p.surfaceContainer, border: "none", color: p.onSurface };
     case "button":
     case "iconButton":
     case "fab":
@@ -1720,9 +1900,19 @@ export function boxStyle(item: Item, p: Palette): React.CSSProperties {
       return { background: p[cardFillOf(item)], border: item.variant === "outlined" ? `1px solid ${p.outlineVariant}` : "none" };
     case "textField":
     case "select":
-      return item.variant === "filled"
-        ? { background: p.surfaceContainerHighest, border: "none", color: p.onSurface }
-        : { background: p.surface, border: `1px solid ${p.outline}`, color: p.onSurface };
+      switch (item.variant) {
+        case "filled":
+          return { background: p.surfaceContainerHighest, border: "none", color: p.onSurface };
+        case "tonal":
+          return { background: p.secondaryContainer, border: "none", color: p.onSecondaryContainer };
+        case "elevated":
+          return { background: p.surfaceContainerLow, border: "none", color: p.onSurface };
+        /* underlined: no box, only the line Body draws */
+        case "text":
+          return { background: "transparent", border: "none", color: p.onSurface };
+        default:
+          return { background: p.surface, border: `1px ${item.state === "readOnly" ? "dashed" : "solid"} ${item.status ? p.primary : p.outline}`, color: p.onSurface };
+      }
     case "topAppBar":
     case "bottomNav":
     case "navRail":
@@ -1763,7 +1953,13 @@ export function boxStyle(item: Item, p: Palette): React.CSSProperties {
   }
 }
 
+/** the part's shadow: the elevation the author set, or the one its kind gives it */
 function shadowOf(item: Item): string {
+  if (item.elevation !== undefined && paintsBox(item.kind) && !menuOpen(item)) return ELEVATIONS[item.elevation] ?? "none";
+  return kindShadowOf(item);
+}
+
+function kindShadowOf(item: Item): string {
   if (NO_BOX.includes(item.kind) || menuOpen(item)) return "none";
   switch (item.kind) {
     case "navRail":
@@ -1776,6 +1972,9 @@ function shadowOf(item: Item): string {
       return "0 3px 8px rgba(0,0,0,0.18), 0 1px 3px rgba(0,0,0,0.12)";
     case "card":
       return item.variant === "elevated" ? "0 1px 3px rgba(0,0,0,0.20), 0 2px 6px rgba(0,0,0,0.10)" : "none";
+    case "textField":
+    case "select":
+      return item.variant === "elevated" ? ELEVATIONS[1] : "none";
     case "dialog":
       return "0 8px 24px rgba(0,0,0,0.18), 0 2px 6px rgba(0,0,0,0.10)";
     case "timePicker":
@@ -1784,6 +1983,12 @@ function shadowOf(item: Item): string {
       return dateLayoutOf(item) === "input" ? "none" : "0 8px 24px rgba(0,0,0,0.18), 0 2px 6px rgba(0,0,0,0.10)";
     case "snackbar":
       return "0 3px 8px rgba(0,0,0,0.18)";
+    case "menu":
+      return "0 8px 24px rgba(0,0,0,0.18), 0 2px 6px rgba(0,0,0,0.10)";
+    case "tooltip":
+      return isRichTooltip(item) ? "0 2px 6px rgba(0,0,0,0.14), 0 1px 2px rgba(0,0,0,0.10)" : "none";
+    case "sideSheet":
+      return "0 1px 3px rgba(0,0,0,0.20), 0 2px 6px rgba(0,0,0,0.10)";
     case "toolbar":
       return "0 2px 6px rgba(0,0,0,0.14), 0 1px 2px rgba(0,0,0,0.10)";
     default:
@@ -1839,6 +2044,9 @@ export function M3Node({
    *  press began, so a light handed over mid-spread carries on rather than starting again. */
   lit?: { x: number; y: number; at?: number; grown?: boolean } | null;
 }) {
+  /* a status recolours the whole part; the selection ring keeps the editor's own colour */
+  const ring = palette.primary;
+  palette = statusPalette(item, palette);
   const reducedMotion = useReducedMotion();
   const instantRail = reducedMotion && item.kind === "navRail" && isWideRail(item);
   const radiusTransition = instantRail ? { duration: 0 } : RADIUS_TWEEN;
@@ -1925,7 +2133,8 @@ export function M3Node({
         touchAction: "none",
         boxSizing: "border-box",
         boxShadow: shadowOf(drawn),
-        outline: selected ? `2px solid ${palette.primary}` : "2px solid transparent",
+        ...stateLook(drawn),
+        outline: selected ? `2px solid ${ring}` : "2px solid transparent",
         outlineOffset: 3,
         /* a part that changes size with its screen, or with the size the author picked,
            eases the way the screen does; a measured part has no width of its own to ease --
@@ -1964,6 +2173,7 @@ export function M3Static({
   const size = sizeOf(item, {});
   const measured = isMeasured(item);
   const clips = !NO_BOX.includes(item.kind) && !menuOpen(item) && item.kind !== "textField" && item.kind !== "select";
+  palette = statusPalette(item, palette);
   return (
     <div
       style={{
@@ -1975,6 +2185,7 @@ export function M3Static({
         overflow: clips ? "hidden" : "visible",
         boxSizing: "border-box",
         boxShadow: shadowOf(item),
+        ...stateLook(item),
         borderTopLeftRadius: r.tl,
         borderTopRightRadius: r.tr,
         borderBottomLeftRadius: r.bl,

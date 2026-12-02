@@ -163,14 +163,18 @@ export const holdsEdgeBar = (g: Group) => g.items.some((it) => isTop(it) || isBo
 const isFloatingBottom = (u: { kind: Kind }) => u.kind === "toolbar" || u.kind === "snackbar";
 const isFab = (u: { kind: Kind }) => u.kind === "fab" || u.kind === "extendedFab" || u.kind === "fabMenu";
 const isOverlay = (u: { kind: Kind }) => u.kind === "dialog";
+const isSideSheet = (u: { kind: Kind }) => u.kind === "sideSheet";
+/** a menu and a tooltip hang off whatever opened them, so Tidy leaves them be. A badge is not
+ *  here: laid over its icon it joins that icon's cluster and moves with it. */
+const isAttached = (u: { kind: Kind }) => u.kind === "menu" || u.kind === "tooltip";
 /** a line of text, and the small controls that pair with one across a row */
 const isLabel = (u: Unit) => u.kind === "text";
 const isControl = (u: Unit) => u.kind === "switch" || u.kind === "checkbox" || u.kind === "radio" || u.kind === "iconButton";
-const isAnchored = (u: { kind: Kind }) => isRail(u) || isTop(u) || isBottomBar(u) || isFloatingBottom(u) || isFab(u) || isOverlay(u);
+const isAnchored = (u: { kind: Kind }) => isRail(u) || isTop(u) || isBottomBar(u) || isFloatingBottom(u) || isFab(u) || isOverlay(u) || isSideSheet(u) || isAttached(u);
 /** the group is a part that keeps its place while the body of a long screen scrolls under it: a
  *  bar or a rail, or what floats over the content -- a FAB, a toolbar, a snackbar, a dialog. A group
  *  is named by its first part, the way Tidy names it. */
-export const holdsFixedPart = (g: Group) => isAnchored(g.items[0]);
+export const holdsFixedPart = (g: Group) => isAnchored(g.items[0]) && !isAttached(g.items[0]);
 
 /** where a unit sits horizontally, so tidying keeps a right-aligned part on the right.
  *  Judged from the edges, so a part already on the margin reads the same way after tidying. */
@@ -564,6 +568,9 @@ export function tidyFrame(groups: Group[], frame: Frame, frames: Frame[], widths
   for (const u of units.filter(isOverlay)) {
     target.set(u, { l: fr.l + Math.round((frameW - (u.bb.r - u.bb.l)) / 2), t: fr.t + Math.round((viewH - (u.bb.b - u.bb.t)) / 2) });
   }
+  /* a side sheet stands on the trailing edge of the device, from the top */
+  for (const u of units.filter(isSideSheet)) target.set(u, { l: screen.r - (u.bb.r - u.bb.l), t: screen.t });
+  for (const u of units.filter(isAttached)) target.set(u, { l: u.bb.l, t: u.bb.t });
 
   /* everything else flows in rows between the top and bottom bars, on the layout margins;
    * rows that would not fit are left where they are rather than pushed off the screen.

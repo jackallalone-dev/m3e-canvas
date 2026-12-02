@@ -55,7 +55,7 @@ Rough placement is fine. The person presses **Tidy** and bars snap to the edges,
 
 ### Screens (`frames`)
 
-A phone screen is **412 × 892**; a desktop screen is **1280 × 800** (set `w` and `h`). Place screens side by side on the canvas, 80 apart:
+A phone screen is **412 × 892**; a landscape phone is **892 × 412**; a desktop screen is **1280 × 800** (set `w` and `h`). Place screens side by side on the canvas, 80 apart:
 
 ```json
 { "id": "home", "name": "Home", "x": 0, "y": 0, "note": "Lists the saved recipes." }
@@ -69,6 +69,9 @@ A phone screen is **412 × 892**; a desktop screen is **1280 × 800** (set `w` a
 - `bg` (optional): background token, one of `surface | surfaceContainerLow | surfaceContainer | surfaceContainerHigh | surfaceContainerHighest | primaryContainer | secondaryContainer | tertiaryContainer | primary | inverseSurface`.
 - `swipe` (optional): screens reached by swiping `left | right | up | down`.
 - `place` (optional): where the body rows sit between the bars when the screen is tidied: `top` (default) | `center` | `bottom` | `spread`. Goes into the prompt too.
+- `fullScreen` (optional): `true` hides the phone's status bar and navigation on this screen (immersive). Phone screens show both otherwise.
+
+The device's navigation is set for the whole design in `theme.systemNav`: omit it for gesture navigation (a 24dp handle under a `bottomNav`), or `"buttons"` for 3-button navigation (48dp, so a `bottomNav` is 128 tall instead of 104).
 
 ### Parts (`groups`)
 
@@ -99,14 +102,14 @@ Sizes are in dp; `size` is the width unless noted. Content width inside the phon
 
 | kind | what it is | useful fields | default size |
 |---|---|---|---|
-| `topAppBar` | top app bar | `label` title, `icon` leading, `icon2` trailing, `actions` with keys `icon` / `icon2`, `hideOnScroll` | 412 × 88, at the top |
+| `topAppBar` | top app bar | `label` title, `icon` leading, `icon2` trailing, `icon3` / `icon4` more actions to the left of `icon2`, `actions` with keys `icon` / `icon2` / `icon3` / `icon4`, `hideOnScroll` | 412 × 88, at the top |
 | `bottomNav` | navigation bar | `tabs` (3–5 of `{icon,label}`), `selected` index, `actions` with keys `tab:0`…, `hideOnScroll` | 412 × 104, at the bottom |
 | `navRail` | navigation rail (desktop) | `tabs`, `selected`, `railExpanded` false / true for M3 Expressive collapsed / expanded, `railModal` for modal expansion, `size2` height | 96 collapsed / 220 expanded; omit both rail fields for the original 80-wide rail |
 | `tabs` | tab row | `tabs` (any count; six or more scroll horizontally), `selected` | 412 × 48 |
 | `searchBar` | search bar | `label` placeholder, `icon2` trailing | 380 × 56 |
-| `button` | button | `label`, `icon`, `variant`, `action`, `toggle`, `size` width (omit for text-sized; 380 fills the content width, 182 is half) | text-sized × 56 |
-| `iconButton` | icon button | `icon`, `variant`, `action` | 48 × 48 |
-| `fab` | FAB | `icon`, `size` 40 / 56 / 96 | 56 × 56, bottom-right |
+| `button` | button | `label`, `icon`, `variant`, `action`, `toggle`, `size` width (omit for text-sized; 380 fills the content width, 182 is half), `radiusTop` corner radius (omit for fully round); `"action": { "to": "menu", "transition": "none" }` with `tabs` opens a drop-down menu, entries sent on with `actions` keys `tab:0`… | text-sized × 56 |
+| `iconButton` | icon button | `icon`, `variant`, `action` (`"menu"` opens a drop-down menu, as on a button), `radiusTop` corner radius | 48 × 48 |
+| `fab` | FAB | `icon`, `size` 40 / 56 / 96; with a menu, `openVariant` is its style and `openIcon` its icon while the menu is open (omit for `close`; buttons and icon buttons with a menu take both too, keeping their own icon when omitted) | 56 × 56, bottom-right |
 | `extendedFab` | extended FAB | `label`, `icon`, `collapseOnScroll` | text-sized × 56 |
 | `splitButton` | split button | `label`, `icon` | text-sized × 56 |
 | `fabMenu` | FAB menu, drawn open | `tabs` as its entries | 220 wide |
@@ -117,8 +120,11 @@ Sizes are in dp; `size` is the width unless noted. Content width inside the phon
 | `box` | plain container, or a bottom sheet when `checked` | `size` width, `size2` height, `fill` token, `radiusTop`, `radiusBottom` | 412 × 220 |
 | `dialog` | dialog | `label` title, `supporting` body, `icon` | 312 × 220, centered |
 | `snackbar` | snackbar | `label`, `supporting` action label | 344 × 48 |
-| `textField` | text field | `label`, `supporting` helper, `icon`, `variant` `outlined / filled` | 380 × 56 |
-| `select` | dropdown (exposed dropdown menu) | `label`, `tabs` the options as `{ "label" }`, `selected` index of the initial value (omit for none), `supporting` helper, `icon`, `variant` `outlined / filled` | 380 × 56 |
+| `sideSheet` | modal side sheet from the trailing edge, with a headline and a close button | `label` headline, `size` width, `size2` height, `fill` token | 320 × 892, at the right edge |
+| `tooltip` | tooltip: plain, or rich once `supporting` is set | `label` text (the subhead when rich), `supporting` body | text-sized × 24; rich 312 × 88 |
+| `menu` | menu, drawn open | `tabs` as its entries `{icon,label}`, `actions` with keys `tab:0`…, `size` width 112–280 | 200 wide, 48 per entry + 16 |
+| `textField` | text field | `label`, `text` already typed in (omit for an empty field), `supporting` helper (the message when in error), `icon` leading, `icon2` trailing, `variant` `outlined / filled / tonal / elevated / text` (text = underlined, no box) | 380 × 56 |
+| `select` | dropdown (exposed dropdown menu) | `label`, `tabs` the options as `{ "label" }`, `selected` index of the initial value (omit for none), `supporting` helper, `icon`, `variant` `outlined / filled / tonal / elevated / text` (text = underlined, no box) | 380 × 56 |
 | `switch` | switch with label | `label`, `checked`, `size` width (omit for text-sized; 380 puts the label left and the switch right) | text-sized × 48 |
 | `checkbox` | checkbox with label | `label`, `checked` | 40 tall |
 | `radio` | radio button with label | `label`, `checked` | 40 tall |
@@ -143,7 +149,12 @@ A `bottomNav` with `"hideOnScroll": true` slides below the screen when the body 
 Fields that any part may carry:
 
 - `note`: what the part does, in your words. It goes into the prompt verbatim, so say what happens on tap, what is saved, what is validated.
-- `action`: `{ "to": "<frame id>" | "back", "transition": "slide" | "slideLeft" | "slideUp" | "slideDown" | "fade" | "expand" | "none" }`, the screen a tap opens.
+- `action`: `{ "to": "<frame id>" | "back", "transition": "slide" | "slideLeft" | "slideUp" | "slideDown" | "fade" | "expand" | "none" }`, the screen a tap opens. `"to": "show:<part id>"` instead brings up a `dialog`, `menu`, `bottomSheet`, `sideSheet`, `snackbar`, `tooltip`, `datePicker` or `timePicker` on the same screen: it stays hidden in the preview until tapped open, and a tap outside closes it.
+- A `tabs` row may take `variant` `filled` (M3 primary tabs, the default), `outlined` (M3 secondary tabs) or `tonal` (a pill behind the selected tab); `icon` on its `tabs` entries puts icons over the labels (the row grows to 64dp); `radiusTop` / `radiusBottom` round its top and bottom corners.
+- A `text` part may take `textWidth` (dp) to give it a width of its own, and `textAlign` (`start`, `center`, `end`) for where its line sits in that width. Without `textWidth` it hugs its words and has nothing to align in.
+- Any part may take `status`: `error`, `warning` or `success`, which draws it in that colour in place of its primary colours (a field also colours its label, outline and supporting text and shows the status icon). Interactive parts (buttons, chips, fields, search bar, switch, checkbox, radio, slider, list item) may take `"state": "disabled"`; `textField` and `select` may also take `"state": "readOnly"`. Leave `state` out for enabled.
+- Any part may also take `elevation` (0 to 5, M3 elevation levels, replacing its own shadow), `opacity` (0 to 100), and, if it draws a box, `borderWidth` (0 to 8 dp) with `borderColor` (`outline`, `outlineVariant`, `primary`, `secondary`, `onSurface`, `error`). Leave them out to keep the part's own look.
+- `actions`: tap actions for places on a part, keyed by place: `icon` / `icon2` (and `icon3` / `icon4` on a `topAppBar`) on a `topAppBar`, `searchBar` or `listItem` (a list row keeps its own `action` for the rest of the row), `tab:0`… for the entries of bars, tabs and menus.
 - `toggle` (buttons): `{ "icon": "favorite", "variant": "filled", "label": "Saved" }`, the look after a tap flips it on.
 
 Icons are Material Symbols names (`home`, `search`, `add`, `favorite`, `settings`, `arrow_back`, `more_vert`, `edit`, `delete`, `share`, `restaurant`, `photo_camera`, …).
@@ -168,7 +179,7 @@ Icons are Material Symbols names (`home`, `search`, `add`, `favorite`, `settings
 
 ## Checklist before you reply
 
-- Every `id` is unique; every `action.to` names a frame `id` or `back`.
+- Every `id` is unique; every `action.to` names a frame `id`, `back`, or `show:` and the id of a part on the same screen.
 - Every item has `id`, `kind`, `label`, `icon` (or `null`), `variant`.
 - Group coordinates include the screen offset.
 - You are replying with the link (or the JSON), not with a description of it.

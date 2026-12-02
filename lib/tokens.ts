@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { FAB_MENU_TABS, KIND_TEXT, Lang, NAV_TABS, SPLIT_MENU_TABS, TAB_LABELS, getLang, t, SELECT_OPTIONS } from "./i18n";
+import { FAB_MENU_TABS, KIND_TEXT, Lang, MENU_TABS, NAV_TABS, SPLIT_MENU_TABS, TAB_LABELS, getLang, t, SELECT_OPTIONS } from "./i18n";
 import { Contrast, isLightColor, schemeFromSeed } from "./color";
 
 /* ---------- geometry ---------- */
@@ -187,6 +187,18 @@ export const topBarFontOf = (it: Item) => {
   return font;
 };
 export const NAV_BAR_H = 24;
+/** the device's own navigation under the app: the gesture handle (24dp) or Android's three
+ *  buttons (48dp). A navigation bar part carries whichever inset the sketch's device has. */
+export type SystemNav = "gesture" | "buttons";
+export const NAV_BUTTONS_H = 48;
+export const navInsetOf = (n: SystemNav | undefined) => (n === "buttons" ? NAV_BUTTONS_H : NAV_BAR_H);
+/* read outside React the way the shape scale is; the page sets it once per render */
+let curNav: SystemNav = "gesture";
+export const setGlobalNav = (n: SystemNav | undefined) => {
+  curNav = n ?? "gesture";
+};
+export const navInset = () => navInsetOf(curNav);
+export const getSystemNav = () => curNav;
 /** M3 layout margin: parts that are not edge-to-edge sit this far from the screen edge */
 export const PHONE_MARGIN = 16;
 export const contentWidth = (width: number) => width - PHONE_MARGIN * 2;
@@ -448,6 +460,8 @@ export type Theme = {
   /** headings and labels take the heavier M3 Expressive "emphasized" styles */
   emphasized: boolean;
   motion: MotionScheme;
+  /** how the phone the app runs on navigates: gesture handle (the default) or three buttons */
+  systemNav?: SystemNav;
 };
 
 export const DEFAULT_THEME: Theme = { dark: false, bothModes: false, contrast: "standard", shape: "rounded", font: "roboto", emphasized: false, motion: "standard" };
@@ -464,6 +478,8 @@ export function normalizeTheme(t: Partial<Theme> | undefined): Theme {
     font: FONTS.some((c) => c.key === t.font) ? (t.font as FontKey) : d.font,
     emphasized: typeof t.emphasized === "boolean" ? t.emphasized : d.emphasized,
     motion: t.motion === "expressive" || t.motion === "standard" ? t.motion : d.motion,
+    /* gestures are the default, so only the other kind is kept */
+    ...(t.systemNav === "buttons" && { systemNav: "buttons" as const }),
   };
 }
 
@@ -577,6 +593,68 @@ export function variantShadow(v: Variant): string {
   return "none";
 }
 
+/* ---------- effects any part can take, the way CSS lets any box take them ---------- */
+/** M3's elevation levels 0..5, as the shadows the spec draws them with */
+export const ELEVATIONS = [
+  "none",
+  "0 1px 2px rgba(0,0,0,0.30), 0 1px 3px 1px rgba(0,0,0,0.15)",
+  "0 1px 2px rgba(0,0,0,0.30), 0 2px 6px 2px rgba(0,0,0,0.15)",
+  "0 1px 3px rgba(0,0,0,0.30), 0 4px 8px 3px rgba(0,0,0,0.15)",
+  "0 2px 3px rgba(0,0,0,0.30), 0 6px 10px 4px rgba(0,0,0,0.15)",
+  "0 4px 4px rgba(0,0,0,0.30), 0 8px 12px 6px rgba(0,0,0,0.15)",
+] as const;
+export const ELEVATION_MAX = ELEVATIONS.length - 1;
+export const BORDER_MAX = 8;
+export const BORDER_TOKENS = ["outline", "outlineVariant", "primary", "secondary", "onSurface", "error"] as const;
+export type BorderToken = (typeof BORDER_TOKENS)[number];
+export const isBorderToken = (v: unknown): v is BorderToken => (BORDER_TOKENS as readonly unknown[]).includes(v);
+const isWholeIn = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
+export const isElevation = (v: unknown) => isWholeIn(v, 0, ELEVATION_MAX);
+export const isOpacity = (v: unknown) => isWholeIn(v, 0, 100);
+export const isBorderWidth = (v: unknown) => isWholeIn(v, 0, BORDER_MAX);
+
+/* ---------- states and statuses ---------- */
+export const PART_STATES = ["disabled", "readOnly"] as const;
+export type PartState = (typeof PART_STATES)[number];
+export const isPartState = (v: unknown): v is PartState => (PART_STATES as readonly unknown[]).includes(v);
+export const PART_STATUSES = ["error", "warning", "success"] as const;
+export type PartStatus = (typeof PART_STATUSES)[number];
+export const isPartStatus = (v: unknown): v is PartStatus => (PART_STATUSES as readonly unknown[]).includes(v);
+export const STATUS_ICON: Record<PartStatus, string> = { error: "error", warning: "warning", success: "check_circle" };
+/** the parts a visitor works, which can be disabled */
+export const STATE_KINDS: Kind[] = [
+  "button", "iconButton", "fab", "extendedFab", "splitButton", "chip", "textField", "select", "searchBar",
+  "switch", "checkbox", "radio", "slider", "listItem",
+];
+/** the parts that hold a value a visitor could change, which can also be read-only */
+export const READ_ONLY_KINDS: Kind[] = ["textField", "select"];
+/** a part the visitor cannot work: disabled, or a read-only field */
+export const isInert = (it: Item) => it.state === "disabled" || (it.state === "readOnly" && READ_ONLY_KINDS.includes(it.kind));
+
+/** M3-style tonal sets for the two statuses the scheme has no role for: main, on-main,
+ *  container and on-container, for light and for dark schemes. Error uses the scheme's own. */
+export const STATUS_TONES: Record<Exclude<PartStatus, "error">, { light: [string, string, string, string]; dark: [string, string, string, string] }> = {
+  warning: { light: ["#7C5800", "#FFFFFF", "#FFDEA6", "#271900"], dark: ["#F7BD48", "#412D00", "#5E4200", "#FFDEA6"] },
+  success: { light: ["#386A20", "#FFFFFF", "#B8F397", "#042100"], dark: ["#9DD67D", "#0C3900", "#205107", "#B8F397"] },
+};
+/** the status's colours on this scheme: main, on-main, container, on-container */
+export function statusTones(status: PartStatus, p: Palette): [string, string, string, string] {
+  if (status === "error") return [p.error, p.onError, p.errorContainer, p.onErrorContainer];
+  return STATUS_TONES[status][isLightColor(p.surface) ? "light" : "dark"];
+}
+/** The scheme a part with a status is drawn from: its primary and secondary roles take the
+ *  status's colours, so whatever the part paints in them -- a filled button, a switch's track,
+ *  a progress bar -- comes out in that status without each kind knowing about it. */
+export function statusPalette(it: Item, p: Palette): Palette {
+  if (!it.status) return p;
+  const [main, on, container, onContainer] = statusTones(it.status, p);
+  return {
+    ...p,
+    primary: main, onPrimary: on, primaryContainer: container, onPrimaryContainer: onContainer, inversePrimary: container,
+    secondary: main, secondaryContainer: container, onSecondaryContainer: onContainer,
+  };
+}
+
 /* ---------- component kinds ---------- */
 export type Kind =
   | "box"
@@ -614,7 +692,11 @@ export type Kind =
   | "radio"
   | "carousel"
   | "datePicker"
-  | "timePicker";
+  | "timePicker"
+  | "badge"
+  | "tooltip"
+  | "menu"
+  | "sideSheet";
 
 /** how a carousel arranges its items: M3's four layouts */
 export type CarouselLayout = "multiBrowse" | "uncontained" | "hero" | "fullScreen";
@@ -1587,7 +1669,92 @@ export const KIND_SPEC: Record<Kind, KindSpec> = {
     defLabel: "選択肢",
     defIcon: null,
   },
+  /* a 6dp dot with no text, a 16dp pill with a count; laid over the corner of an icon */
+  badge: {
+    label: "Badge",
+    noun: "バッジ",
+    category: "content",
+    paletteIcon: "notifications_unread",
+    w: 0,
+    h: 16,
+    radius: 8,
+    hasVariant: false,
+    hasLabel: true,
+    hasSupporting: false,
+    hasIcon: false,
+    defLabel: "3",
+    defIcon: null,
+  },
+  /* plain: one line on inverseSurface. With supporting text it is a rich tooltip: a subhead and a
+   * body on surfaceContainer */
+  tooltip: {
+    label: "Tooltip",
+    noun: "ツールチップ",
+    category: "content",
+    paletteIcon: "tooltip",
+    w: 0,
+    h: 24,
+    radius: 4,
+    hasVariant: false,
+    hasLabel: true,
+    hasSupporting: true,
+    hasIcon: false,
+    defLabel: "お気に入りに追加",
+    defIcon: null,
+    defSupporting: "",
+  },
+  /* an M3 menu drawn open: a sheet of icon + label entries */
+  menu: {
+    label: "Menu",
+    noun: "メニュー",
+    category: "inputs",
+    paletteIcon: "menu_open",
+    w: 200,
+    h: 0,
+    radius: 12,
+    hasVariant: false,
+    hasLabel: false,
+    hasSupporting: false,
+    hasIcon: false,
+    hasTabs: true,
+    size: { min: 112, max: 280, step: 4, icon: "width", presets: [112, 200, 280] },
+    defLabel: "",
+    defIcon: null,
+    defSize: 200,
+  },
+  /* a sheet that slides in from the trailing edge: a headline and a close button at its top, its
+   * leading corners rounded and the trailing ones flush with the screen */
+  sideSheet: {
+    label: "Side sheet",
+    noun: "サイドシート",
+    category: "containment",
+    paletteIcon: "right_panel_open",
+    w: 320,
+    h: PHONE_H,
+    radius: 16,
+    hasVariant: false,
+    hasLabel: true,
+    hasSupporting: false,
+    hasIcon: false,
+    hasFill: true,
+    size: { min: 200, max: PHONE_W, step: 4, icon: "width", presets: [256, 320, PHONE_W] },
+    size2: { min: 200, max: PHONE_H, step: 4, icon: "height", presets: HEIGHT_PRESETS },
+    defLabel: "タイトル",
+    defIcon: null,
+    defSize: 320,
+  },
 };
+
+/** a plain tooltip's height, and a rich one's width and its lines: M3's measurements */
+export const TOOLTIP_PLAIN_H = 24;
+export const TOOLTIP_RICH_W = 312;
+/** the tooltip carries a body under its words, which makes it M3's rich tooltip */
+export const isRichTooltip = (it: Item) => it.kind === "tooltip" && !!it.supporting?.trim();
+/** 12dp padding top and bottom, a 20dp subhead and 4dp gap when there is one, two 20dp lines of body */
+export const tooltipRichHeight = (it: Item) => 24 + (it.label.trim() ? 24 : 0) + 40;
+/** a menu's entries are 48dp rows inside 8dp of padding top and bottom */
+export const MENU_ITEM_H = 48;
+export const menuSheetHeight = (it: Item) => (it.tabs?.length ?? 0) * MENU_ITEM_H + 16;
 
 export const KIND_ORDER: Kind[] = [
   "button",
@@ -1607,10 +1774,13 @@ export const KIND_ORDER: Kind[] = [
   "listItem",
   "box",
   "bottomSheet",
+  "sideSheet",
   "dialog",
   "snackbar",
+  "tooltip",
   "textField",
   "select",
+  "menu",
   "switch",
   "checkbox",
   "radio",
@@ -1622,6 +1792,7 @@ export const KIND_ORDER: Kind[] = [
   "carousel",
   "camera",
   "map",
+  "badge",
   "divider",
   "loadingIndicator",
   "linearProgress",
@@ -1639,6 +1810,9 @@ export type Item = {
   label: string;
   icon: string | null;
   icon2?: string | null;
+  /** top app bars: more action icons, each further left of `icon2` */
+  icon3?: string | null;
+  icon4?: string | null;
   variant: Variant;
   supporting?: string;
   size?: number;
@@ -1659,12 +1833,29 @@ export type Item = {
   imageSize?: number;
   /** cards: where the text block sits vertically; unset means the top, or the bottom over a background image */
   contentAlign?: CardAlign;
-  /** cards: where the words sit across the card; the start when unset */
+  /** cards: where the words sit across the card; text parts: where the line sits in its width.
+   *  The start when unset */
   textAlign?: CardAlign;
+  /** text parts: a width of their own in dp, which the line is aligned in; unset hugs the words */
+  textWidth?: number;
   /** cards: a color role for the headline and body instead of the automatic one */
   textColor?: TextToken;
   /** on/off state for switches, checkboxes and chips */
   checked?: boolean;
+  /** text fields: the words already typed in; empty leaves the label resting in the field */
+  text?: string;
+  /** interactive parts: greyed out and inert, or (fields) shown but not editable; unset is enabled */
+  state?: PartState;
+  /** any part: drawn in the error, warning or success colours in place of its primary ones */
+  status?: PartStatus;
+  /** any part: M3 elevation level 0..5 in place of the shadow its kind gives it */
+  elevation?: number;
+  /** any part: 0..100, how opaque it is drawn; unset is fully opaque */
+  opacity?: number;
+  /** any part with a box: a stroke round it in dp, 0 for none, in place of its kind's own */
+  borderWidth?: number;
+  /** ...and the colour role of that stroke; outline when unset */
+  borderColor?: BorderToken;
   /** a switch whose handle stays plain when on, without the check icon */
   /** 0..100 for sliders and determinate progress; undefined = indeterminate */
   value?: number;
@@ -1709,6 +1900,11 @@ export type Item = {
   actions?: Record<string, Action>;
   /** the look a toggle button takes once tapped; undefined = not a toggle */
   toggle?: ToggleLook;
+  /** a FAB or button with a menu: the style it wears while the menu is open; unset keeps its own */
+  openVariant?: Variant;
+  /** ...and the icon it shows while open: unset is close on a FAB and its own icon on a button;
+   *  null shows none */
+  openIcon?: string | null;
   /** which arrangement a carousel or a picker takes */
   layout?: PartLayout;
   /** how many cards a carousel holds */
@@ -1878,10 +2074,218 @@ export const ENTRY_BOUNDS: Partial<Record<Kind, { min: number; max: number }>> =
   bottomNav: { min: 3, max: 5 },
   navRail: { min: 3, max: 7 },
   toolbar: { min: 2, max: 6 },
+  /* a menu offers a choice, so it keeps at least two entries, whatever opens it */
+  menu: { min: 2, max: 12 },
+  button: { min: 2, max: 12 },
+  iconButton: { min: 2, max: 12 },
+  fab: { min: 2, max: 12 },
+  extendedFab: { min: 2, max: 12 },
+  splitButton: { min: 2, max: 12 },
 };
 
 /** target id for the menu a FAB opens: the entries rise out of the button itself */
 export const MENU_TARGET = "menu";
+/** choices in the tap menu, never stored: the editor makes the part on the tapped part's screen
+ *  and sends the tap to it */
+export const NEW_PART_PREFIX = "new:";
+export const NEW_PART_KINDS = ["bottomSheet", "dialog", "menu"] as const;
+export type NewPartKind = (typeof NEW_PART_KINDS)[number];
+export const newPartOf = (a: Action | undefined): NewPartKind | null => {
+  const k = a?.to.startsWith(NEW_PART_PREFIX) ? a.to.slice(NEW_PART_PREFIX.length) : null;
+  return (NEW_PART_KINDS as readonly (string | null)[]).includes(k) ? (k as NewPartKind) : null;
+};
+/** A tap that brings up a part on the same screen -- a dialog, a menu, a sheet -- rather than
+ *  going to another screen: the action's target is this prefix and the part's id. The part is
+ *  drawn on the canvas where the author put it, and in the preview it waits hidden until then. */
+export const SHOW_PREFIX = "show:";
+/** the parts a tap can bring up and send away again */
+export const OVERLAY_KINDS: Kind[] = ["dialog", "menu", "bottomSheet", "sideSheet", "snackbar", "tooltip", "datePicker", "timePicker"];
+/** the part a tap brings up, if that is what the action does */
+export const shownPartOf = (a: Action | undefined): string | null => (a?.to.startsWith(SHOW_PREFIX) ? a.to.slice(SHOW_PREFIX.length) : null);
+/** every part the given parts bring up with a tap, from the part itself or any place on it */
+export function shownParts(items: Item[]): Set<string> {
+  const out = new Set<string>();
+  for (const it of items) for (const { action } of actionsOf(it)) {
+    const id = shownPartOf(action);
+    if (id) out.add(id);
+  }
+  return out;
+}
+/** How a part a tap brings up comes in and goes away, as the transform and opacity it starts
+ *  from and ends at: a bottom sheet rises from below by its own height, a side sheet comes in
+ *  from the side, and the rest grow in from a little smaller as they fade in. `carried` is the
+ *  same for what lies on the part: it moves with a sheet and only fades with the others. */
+export function overlayMotion(it: Item, widths: Record<string, number>, carried = false): { transform: string; opacity: number } {
+  const { w, h } = sizeOf(it, widths);
+  if (it.kind === "bottomSheet") return { transform: `translateY(${h}px)`, opacity: 1 };
+  if (it.kind === "sideSheet") return { transform: `translateX(${w}px)`, opacity: 1 };
+  if (carried) return { transform: "none", opacity: 0 };
+  if (it.kind === "dialog" || it.kind === "datePicker" || it.kind === "timePicker") return { transform: "scale(0.9)", opacity: 0 };
+  return { transform: "translateY(8px)", opacity: 0 };
+}
+
+
+
+/** the groups with the given ids moved to the end of the list, so they are drawn over the rest */
+export const liftToTop = (groups: Group[], ids: Set<string>): Group[] =>
+  ids.size ? [...groups.filter((g) => !ids.has(g.id)), ...groups.filter((g) => ids.has(g.id))] : groups;
+
+/** Groups just dropped come to the front, the way a part just put down lies on what it was put
+ *  on -- unless a group is the background of what it landed on: a box or a card that wholly
+ *  holds a group it overlaps keeps its place, so it does not cover the words on it. */
+export function raiseDropped(groups: Group[], moved: Set<string>, widths: Record<string, number>): Group[] {
+  const bounds = new Map(groups.map((g) => [g.id, groupBounds(g, widths)]));
+  const up = new Set<string>();
+  for (const id of moved) {
+    const a = bounds.get(id);
+    if (!a) continue;
+    const holdsOne = groups.some((g) => {
+      if (moved.has(g.id)) return false;
+      const b = bounds.get(g.id)!;
+      return b.l >= a.l && b.r <= a.r && b.t >= a.t && b.b <= a.b;
+    });
+    if (!holdsOne) up.add(id);
+  }
+  return liftToTop(groups, up);
+}
+
+
+/* ---------- nodes: what lies on what ---------- */
+/** the parts other parts can be put on: a box, a card, the sheets and a dialog */
+export const CONTAINER_KINDS: Kind[] = ["box", "card", "bottomSheet", "sideSheet", "dialog"];
+
+/** Each group's parent: the container part it was put on, by that part's id. A group belongs to
+ *  the smallest container -- bigger than itself, in another group -- that its centre lies on.
+ *  The part that opens a sheet or a dialog never belongs to it, so it is not hidden with it.
+ *  Every parent is bigger than its child, so the tree has no loops. */
+export function parentsOf(groups: Group[], widths: Record<string, number>): Map<string, string> {
+  const out = new Map<string, string>();
+  const boxes = groups.flatMap((g) =>
+    layoutOf(g, widths)
+      .filter((pl) => CONTAINER_KINDS.includes(pl.item.kind))
+      .map((pl) => ({ group: g.id, id: pl.item.id, x: pl.x, y: pl.y, w: pl.w, h: pl.h })),
+  );
+  if (!boxes.length) return out;
+  for (const g of groups) {
+    const bb = groupBounds(g, widths);
+    const cx = (bb.l + bb.r) / 2;
+    const cy = (bb.t + bb.b) / 2;
+    const own = (bb.r - bb.l) * (bb.b - bb.t);
+    const opens = shownParts(g.items);
+    let best: { id: string; area: number } | null = null;
+    for (const b of boxes) {
+      const area = b.w * b.h;
+      if (b.group === g.id || opens.has(b.id) || area <= own) continue;
+      if (cx < b.x || cx > b.x + b.w || cy < b.y || cy > b.y + b.h) continue;
+      if (!best || area < best.area) best = { id: b.id, area };
+    }
+    if (best) out.set(g.id, best.id);
+  }
+  return out;
+}
+
+/** the group each part is in */
+const homesOf = (groups: Group[]) => new Map(groups.flatMap((g) => g.items.map((it) => [it.id, g.id] as const)));
+
+/** the groups put on each group, directly, in list order */
+export function childrenOf(groups: Group[], widths: Record<string, number>, parents = parentsOf(groups, widths)): Map<string, string[]> {
+  const home = homesOf(groups);
+  const out = new Map<string, string[]>();
+  for (const g of groups) {
+    const hg = home.get(parents.get(g.id) ?? "");
+    if (hg) out.set(hg, [...(out.get(hg) ?? []), g.id]);
+  }
+  return out;
+}
+
+/** every group on the given group, and on those, all the way down */
+export function descendantsOf(groups: Group[], id: string, widths: Record<string, number>): string[] {
+  const kids = childrenOf(groups, widths);
+  const out: string[] = [];
+  const walk = (g: string) => {
+    for (const k of kids.get(g) ?? []) {
+      if (out.includes(k)) continue;
+      out.push(k);
+      walk(k);
+    }
+  };
+  walk(id);
+  return out;
+}
+
+/** The order groups are drawn in: as they are listed, except that whatever was put on a
+ *  container is drawn just after it, so it is always on it. */
+export function paintOrder(groups: Group[], widths: Record<string, number>): Group[] {
+  const parents = parentsOf(groups, widths);
+  if (!parents.size) return groups;
+  const kids = childrenOf(groups, widths, parents);
+  const byId = new Map(groups.map((g) => [g.id, g]));
+  const out: Group[] = [];
+  const seen = new Set<string>();
+  const emit = (g: Group) => {
+    if (seen.has(g.id)) return;
+    seen.add(g.id);
+    out.push(g);
+    for (const k of kids.get(g.id) ?? []) emit(byId.get(k)!);
+  };
+  for (const g of groups) if (!parents.has(g.id)) emit(g);
+  for (const g of groups) emit(g);
+  return out;
+}
+
+/** Where a group goes to be put on a container: at its start, under whatever is already on it,
+ *  16dp in from its edges -- or, let out of the container it is on (`into` null), just below
+ *  that container, or above it where the screen ends. The offset to move it (and what is on it)
+ *  by, or null when it cannot go: a group no smaller than the container does not fit on it. */
+export function nestOffset(groups: Group[], id: string, into: string | null, widths: Record<string, number>, screenBottom: number): { dx: number; dy: number } | null {
+  const g = groups.find((x) => x.id === id);
+  if (!g) return null;
+  const bb = groupBounds(g, widths);
+  const gw = bb.r - bb.l;
+  const gh = bb.b - bb.t;
+  const placed = (itemId: string) => groups.flatMap((x) => layoutOf(x, widths)).find((pl) => pl.item.id === itemId);
+  const PAD = 16;
+  if (into) {
+    const pl = placed(into);
+    if (!pl || gw * gh >= pl.w * pl.h) return null;
+    const home = homesOf(groups).get(into)!;
+    const mine = new Set([id, ...descendantsOf(groups, id, widths)]);
+    const on = (childrenOf(groups, widths).get(home) ?? []).filter((k) => !mine.has(k)).map((k) => groupBounds(groups.find((x) => x.id === k)!, widths));
+    const below = on.length ? Math.max(...on.map((b) => b.b)) + 12 : pl.y + PAD;
+    const x = gw <= pl.w - PAD * 2 ? pl.x + PAD : pl.x + (pl.w - gw) / 2;
+    /* its centre stays on the container even when the container is full */
+    const y = clamp(below, pl.y - gh / 2 + 1, pl.y + pl.h - gh / 2 - 1);
+    return { dx: Math.round(x - bb.l), dy: Math.round(y - bb.t) };
+  }
+  const parent = parentsOf(groups, widths).get(id);
+  const pl = parent ? placed(parent) : undefined;
+  if (!pl) return null;
+  const y = pl.y + pl.h + PAD + gh <= screenBottom ? pl.y + pl.h + PAD : pl.y - gh - PAD;
+  return { dx: 0, dy: Math.round(y - bb.t) };
+}
+
+/** For the preview: each group put on a part a tap brings up (or on something put on it),
+ *  against the nearest such part above it. It is hidden while that part is, and comes up with it. */
+export function carriedBy(groups: Group[], targets: Set<string>, widths: Record<string, number>): Map<string, string> {
+  const out = new Map<string, string>();
+  if (!targets.size) return out;
+  const parents = parentsOf(groups, widths);
+  const home = homesOf(groups);
+  for (const g of groups) {
+    let at = g.id;
+    for (let depth = 0; depth < groups.length; depth++) {
+      const p = parents.get(at);
+      if (!p) break;
+      if (targets.has(p)) {
+        out.set(g.id, p);
+        break;
+      }
+      at = home.get(p) ?? "";
+    }
+  }
+  return out;
+}
+
 /** the half of a split button a tap landed on: the words, or the arrow beside them */
 export const SPLIT_MAIN_SLOT = "main";
 /** the slot a split button's arrow segment carries: the label segment keeps the part's own action,
@@ -1891,9 +2295,15 @@ export const SPLIT_MENU_SLOT = "menu";
 export const hasMenu = (it: Item) => isFab(it.kind) && it.action?.to === MENU_TARGET;
 /** a split button's arrow opens the entries the button carries; with none it opens nothing */
 export const splitOpens = (it: Item) => it.kind === "splitButton" && (it.tabs?.length ?? 0) > 0;
-/** the part has a menu to open: a FAB asked to, and a split button because that is what its
- *  arrow segment is for */
-export const opensMenu = (it: Item) => hasMenu(it) || splitOpens(it);
+/** a button or icon button asked to open a menu: a sheet of its entries drops under it */
+export const buttonMenu = (it: Item) => (it.kind === "button" || it.kind === "iconButton") && it.action?.to === MENU_TARGET && (it.tabs?.length ?? 0) > 0;
+/** the icon a part with a menu shows while the menu is open */
+export const menuOpenIcon = (it: Item): string | null => (it.openIcon !== undefined ? it.openIcon : isFab(it.kind) ? "close" : it.icon);
+/** the part's menu is a sheet hanging off the button, as a split button's is (a FAB's rises in pills) */
+export const dropsMenu = (it: Item) => splitOpens(it) || buttonMenu(it);
+/** the part has a menu to open: a FAB or a button asked to, and a split button because that is
+ *  what its arrow segment is for */
+export const opensMenu = (it: Item) => hasMenu(it) || dropsMenu(it);
 /** runtime-only: the editor is showing that menu open. Never part of a saved sketch. */
 export const fabOpen = Symbol("fabOpen");
 /** runtime-only: the menu is drawn rising out of the part's top. Never part of a saved sketch. */
@@ -1913,15 +2323,15 @@ export const menuRises = (it: Item) => it[menuUp] === true;
  *  upwards and one near its head opens down. A part on no screen at all drops, the way a menu
  *  usually does. A FAB's menu always stacks above the FAB, so it never asks. */
 export function splitMenuRisesAt(it: Item, top: number, frame: Frame | null): boolean {
-  if (!frame || !splitOpens(it)) return false;
+  if (!frame || !dropsMenu(it)) return false;
   const y = top - frame.y;
   const below = frameSizeOf(frame).h - (y + buttonHeightOf(it));
   return SPLIT_MENU_SHEET_GAP + splitMenuHeight(it) > below && y > below;
 }
 /** the patch that gives a FAB a menu, or takes it away again; its entries are kept either way */
 export function menuPatch(it: Item, on: boolean): Partial<Item> {
-  if (!on) return { action: undefined, [fabOpen]: undefined };
-  return { action: { to: MENU_TARGET, transition: "none" }, tabs: it.tabs ?? defaultTabsFor("fabMenu") };
+  if (!on) return { action: undefined, openVariant: undefined, openIcon: undefined, [fabOpen]: undefined };
+  return { action: { to: MENU_TARGET, transition: "none" }, tabs: it.tabs?.length ? it.tabs : defaultTabsFor(isFab(it.kind) ? "fabMenu" : "menu") };
 }
 /** how tall a FAB stands with its menu open: the entries, then the button that closes them */
 export const menuHeight = (it: Item, fabH: number) => fabH + (it.tabs?.length ?? 0) * (FAB_MENU_ITEM_H + FAB_MENU_GAP);
@@ -1981,8 +2391,10 @@ export const TRANSITIONS: { key: Transition; label: string; icon: string }[] = [
 /** slots on a bar that can each carry their own tap action */
 export function actionSlotsOf(it: Item): IconSlot[] {
   if (it.kind === "topAppBar" || it.kind === "searchBar" || it.kind === "bottomNav" || it.kind === "navRail" || it.kind === "toolbar") return iconSlotsOf(it).filter((s) => !!s.value);
+  /* a list item's icons are places of their own, beside the row's own tap; a trailing switch is not */
+  if (it.kind === "listItem") return iconSlotsOf(it).filter((s) => !!s.value && !(s.key === "icon2" && it.switch));
   /* the entries of a menu, whichever FAB opens it */
-  if (it.kind === "fabMenu" || opensMenu(it)) return (it.tabs ?? []).map((t, i) => ({ key: `tab:${i}`, label: t.label || `${i + 1}`, value: t.icon || null }));
+  if (it.kind === "fabMenu" || it.kind === "menu" || opensMenu(it)) return (it.tabs ?? []).map((t, i) => ({ key: `tab:${i}`, label: t.label || `${i + 1}`, value: t.icon || null }));
   if (it.kind === "tabs") return (it.tabs ?? []).map((t, i) => ({ key: `tab:${i}`, label: t.label || `${i + 1}`, value: null }));
   /* every card of a carousel is a place of its own to be sent from */
   if (it.kind === "carousel") return carouselCardsOf(it).map((_, i) => ({ key: `tab:${i}`, label: `${i + 1}`, value: null }));
@@ -2183,7 +2595,12 @@ export type Frame = {
   place?: Place;
   /** how far the screen runs when it is longer than the device: its body scrolls under the bars */
   length?: number;
+  /** the app hides the phone's status bar and navigation on this screen (immersive) */
+  fullScreen?: boolean;
 };
+
+/** a phone screen shows the device's status bar and navigation unless the app runs full screen */
+export const showsSystemBars = (f: Frame) => isPhoneFrame(f) && !f.fullScreen;
 
 /** how Tidy stacks the body of a screen: from the top, centered, against the bottom bar, or spread out */
 export type Place = "top" | "center" | "bottom" | "spread";
@@ -2195,15 +2612,22 @@ export const PLACES: { key: Place; icon: string }[] = [
 ];
 export const isPlace = (v: unknown): v is Place => v === "top" || v === "center" || v === "bottom" || v === "spread";
 
-export type FramePreset = "phone" | "desktop";
+export type FramePreset = "phone" | "landscape" | "desktop";
 export const frameSizeOf = (f: Frame) => ({ w: f.w ?? PHONE_W, h: f.h ?? PHONE_H });
 export const isPhoneFrame = (f: Frame) => {
   const { w, h } = frameSizeOf(f);
   return w === PHONE_W && h === PHONE_H;
 };
-export const framePresetOf = (f: Frame): FramePreset => (isPhoneFrame(f) ? "phone" : "desktop");
+/** a phone turned on its side: the phone's two measures swapped */
+export const isLandscapeFrame = (f: Frame) => {
+  const { w, h } = frameSizeOf(f);
+  return w === PHONE_H && h === PHONE_W;
+};
+/** the icon a screen is listed under: a phone upright or on its side, or a desktop window */
+export const frameIconOf = (f: Frame) => (isPhoneFrame(f) ? "smartphone" : isLandscapeFrame(f) ? "stay_current_landscape" : "desktop_windows");
+export const framePresetOf = (f: Frame): FramePreset => (isPhoneFrame(f) ? "phone" : isLandscapeFrame(f) ? "landscape" : "desktop");
 export const framePresetPatch = (preset: FramePreset): Pick<Frame, "w" | "h"> =>
-  preset === "desktop" ? { w: DESKTOP_W, h: DESKTOP_H } : { w: undefined, h: undefined };
+  preset === "desktop" ? { w: DESKTOP_W, h: DESKTOP_H } : preset === "landscape" ? { w: PHONE_H, h: PHONE_W } : { w: undefined, h: undefined };
 /** the device a screen is drawn for is `frameSizeOf`; the screen itself may run further down,
  *  and everything laid out on it -- what it holds, where Tidy puts its bars -- goes by this */
 export const frameLengthOf = (f: Frame) => Math.max(f.length ?? 0, frameSizeOf(f).h);
@@ -2213,7 +2637,7 @@ export const frameRect = (f: Frame) => {
   return { l: f.x, t: f.y, r: f.x + w, b: f.y + frameLengthOf(f) };
 };
 /** the corner radius of a screen: a phone's rounded glass, a flatter window for the desktop */
-export const frameRadius = (f: Frame) => (isPhoneFrame(f) ? PHONE_R : DESKTOP_R);
+export const frameRadius = (f: Frame) => (isPhoneFrame(f) || isLandscapeFrame(f) ? PHONE_R : DESKTOP_R);
 
 /** parts that span the screen edge to edge and follow its width when it changes */
 /** parts that span the screen they are on: the bars, and a carousel, whose row is the screen */
@@ -2250,7 +2674,7 @@ export function carryItemSize(it: Item, from: { w: number; h: number }, to: { w:
     else if (cur > to.w) patch.size = to.w;
     else if (cur > contentWidth(to.w) && it.kind !== "box" && it.kind !== "bottomSheet") patch.size = contentWidth(to.w);
   }
-  if ((it.kind === "box" || it.kind === "bottomSheet" || it.kind === "navRail") && (it.size2 ?? spec.h) === from.h) patch.size2 = to.h;
+  if ((it.kind === "box" || it.kind === "bottomSheet" || it.kind === "sideSheet" || it.kind === "navRail") && (it.size2 ?? spec.h) === from.h) patch.size2 = to.h;
   /* a camera or map the author gave a height keeps its aspect ratio when its width changes */
   if ((it.kind === "camera" || it.kind === "map") && it.size2 !== undefined && patch.size !== undefined) {
     const cur = it.size ?? spec.defSize ?? spec.w;
@@ -2429,6 +2853,8 @@ export function defaultTabsFor(kind: Kind): NavTab[] {
       return FAB_MENU_TABS[getLang()].map((t) => ({ ...t }));
     case "splitButton":
       return SPLIT_MENU_TABS[getLang()].map((t) => ({ ...t }));
+    case "menu":
+      return MENU_TABS[getLang()].map((t) => ({ ...t }));
     case "toolbar":
       return TOOLBAR_ICONS.map((icon) => ({ icon, label: "" }));
     default:
@@ -2461,6 +2887,10 @@ export function makeItem(kind: Kind): Item {
     it.radiusTop = 28;
     it.fill = "surfaceContainerLow";
   }
+  if (kind === "sideSheet") {
+    it.size2 = PHONE_H;
+    it.fill = "surfaceContainerLow";
+  }
   if (kind === "slider") it.value = 40;
   if (kind === "carousel") {
     it.layout = "multiBrowse";
@@ -2484,15 +2914,15 @@ export function makeItem(kind: Kind): Item {
     it.tabs = defaultTabs();
     it.railExpanded = false;
   }
-  if (kind === "tabs" || kind === "fabMenu" || kind === "select" || kind === "splitButton") it.tabs = defaultTabsFor(kind);
+  if (kind === "tabs" || kind === "fabMenu" || kind === "select" || kind === "splitButton" || kind === "menu") it.tabs = defaultTabsFor(kind);
   if (kind === "toolbar") it.tabs = defaultTabsFor(kind).slice(0, 4);
   return it;
 }
 
 /** Content-sized kinds are measured in the DOM; the rest derive from spec + size. */
-export const MEASURED: Kind[] = ["button", "extendedFab", "chip", "switch", "checkbox", "text", "splitButton", "radio", "fabMenu"];
-/** the part is as wide as its own content makes it, whatever kind it is */
-export const isMeasured = (it: Item) => (MEASURED.includes(it.kind) && !((it.kind === "switch" || it.kind === "button") && it.size)) || menuOpen(it);
+export const MEASURED: Kind[] = ["button", "extendedFab", "chip", "switch", "checkbox", "text", "splitButton", "radio", "fabMenu", "badge", "tooltip"];
+/** the part is as wide as its own content makes it, whatever kind it is; a rich tooltip has M3's fixed width */
+export const isMeasured = (it: Item) => (MEASURED.includes(it.kind) && !((it.kind === "switch" || it.kind === "button") && it.size) && !(it.kind === "text" && it.textWidth) && !isRichTooltip(it)) || menuOpen(it);
 
 /** Progress track thickness range in dp; Material's standard bar is 4 and its thick bar 8. */
 export const TRACK_MIN = 2;
@@ -2514,7 +2944,13 @@ export function sizeOf(it: Item, widths: Record<string, number>) {
     case "switch":
       return { w: it.size ?? widths[it.id] ?? s.w, h: s.h };
     case "button":
-      return { w: it.size ?? widths[it.id] ?? s.w, h: buttonHeightOf(it) };
+      /* open, it is as wide as the wider of itself and its sheet, which the editor measures */
+      return menuOpen(it)
+        ? { w: widths[it.id] ?? Math.max(it.size ?? s.w, 200), h: buttonHeightOf(it) + SPLIT_MENU_SHEET_GAP + splitMenuHeight(it) }
+        : { w: it.size ?? widths[it.id] ?? s.w, h: buttonHeightOf(it) };
+    case "iconButton":
+      if (menuOpen(it)) return { w: widths[it.id] ?? Math.max(n, 200), h: n + SPLIT_MENU_SHEET_GAP + splitMenuHeight(it) };
+      return { w: n, h: n };
     case "extendedFab":
       return menuOpen(it)
         ? { w: widths[it.id] ?? 220, h: menuHeight(it, extendedFabHeight(it)) }
@@ -2526,18 +2962,26 @@ export function sizeOf(it: Item, widths: Record<string, number>) {
     case "checkbox":
     case "radio":
       return { w: widths[it.id] ?? 128, h: s.h };
+    case "badge":
+      return { w: widths[it.id] ?? 16, h: it.label.trim() ? s.h : 6 };
+    case "tooltip":
+      return isRichTooltip(it) ? { w: TOOLTIP_RICH_W, h: tooltipRichHeight(it) } : { w: widths[it.id] ?? 120, h: TOOLTIP_PLAIN_H };
+    case "menu":
+      return { w: n, h: menuSheetHeight(it) };
+    case "sideSheet":
+      return { w: n, h: it.size2 ?? s.h };
     case "fabMenu":
       /* the menu is as wide as its widest entry: nothing to set, so nothing to get wrong */
       return { w: widths[it.id] ?? n, h: 56 + (it.tabs?.length ?? 0) * (FAB_MENU_ITEM_H + FAB_MENU_GAP) };
     case "toolbar":
       return { w: toolbarWidth(it), h: s.h };
+    /* a row whose tabs carry icons stacks each icon over its label: M3's 64dp tab */
     case "tabs":
-      return { w: n, h: s.h };
+      return { w: n, h: tabsWithIcons(it) ? TABS_ICON_H : s.h };
     case "text":
-      return { w: widths[it.id] ?? 120, h: Math.round(n * 1.3) };
+      return { w: it.textWidth ?? widths[it.id] ?? 120, h: Math.round(n * 1.3) };
     case "fab":
       return menuOpen(it) ? { w: widths[it.id] ?? 220, h: menuHeight(it, FAB_MENU_CLOSE) } : { w: n, h: n };
-    case "iconButton":
     case "circularProgress":
     case "loadingIndicator":
       return { w: n, h: n };
@@ -2552,8 +2996,10 @@ export function sizeOf(it: Item, widths: Record<string, number>) {
       /* the status-bar inset belongs to a phone: a bar wider than one has no status bar above it.
        * (An Android tablet does; the canvas leaves that to the prompt.) */
       return { w: n, h: topBarHeightOf(it) + (n > PHONE_W ? 0 : STATUS_BAR_H) };
-    case "searchBar":
     case "bottomNav":
+      /* the bar reaches down behind the device's own navigation, as tall as that is */
+      return { w: n, h: s.h - NAV_BAR_H + navInset() };
+    case "searchBar":
     case "listItem":
     case "textField":
     case "select":
@@ -2588,14 +3034,38 @@ export function sizeOf(it: Item, widths: Record<string, number>) {
   }
 }
 
+/** Parts whose corners the author sets: one radius for all four in `radiusTop`, or each corner in
+ *  `corners`. The button family takes its shape from its size, a run's parts from the run, and
+ *  the bars round by edge, so none of them is here. */
+export const CORNER_KINDS: Kind[] = [
+  "box", "card", "image", "camera", "map", "carousel", "dialog", "snackbar", "searchBar", "textField", "select",
+  "sideSheet", "menu", "tooltip", "datePicker", "timePicker", "toolbar",
+];
+
 /** Corners for a part that is not part of a connected run. Defaults follow the
  *  document's shape scale; a radius the author typed in is kept as is. */
 export function baseRadii(it: Item): Radii {
   const s = KIND_SPEC[it.kind];
+  if (CORNER_KINDS.includes(it.kind)) {
+    if (it.corners) return { ...it.corners };
+    /* one radius for all four; a box pairs it with radiusBottom and a side sheet rounds only its
+       leading edge, both below */
+    if (it.radiusTop !== undefined && it.kind !== "box" && it.kind !== "sideSheet" && !(isField(it.kind) && (it.variant === "filled" || it.variant === "text"))) return uniformRadii(it.radiusTop);
+  }
   switch (it.kind) {
     /* a button stays fully round whatever height it is given */
     case "button":
-      return uniformRadii(scaleR(buttonHeightOf(it) / 2));
+      return uniformRadii(it.radiusTop ?? scaleR(buttonHeightOf(it) / 2));
+    /* a filled field is flat along its underline: only the top corners round; an underlined one
+       is no box at all */
+    case "textField":
+    case "select":
+      if (it.variant === "text") return uniformRadii(0);
+      if (it.variant === "filled") {
+        const r = it.radiusTop ?? scaleR(s.radius);
+        return { tl: r, tr: r, bl: 0, br: 0 };
+      }
+      return uniformRadii(it.radiusTop ?? scaleR(s.radius));
     /* an inline time picker is no box of its own: its fields carry their own corners */
     case "timePicker":
       return uniformRadii(timeInlineOf(it) ? 0 : scaleR(s.radius));
@@ -2604,6 +3074,15 @@ export function baseRadii(it: Item): Radii {
       const t = it.radiusTop ?? s.radius;
       return { tl: t, tr: t, bl: 0, br: 0 };
     }
+    /* a side sheet comes in from the trailing edge, so only its leading corners round */
+    case "sideSheet": {
+      const r = it.radiusTop ?? scaleR(s.radius);
+      return { tl: r, bl: r, tr: 0, br: 0 };
+    }
+    case "tooltip":
+      return uniformRadii(scaleR(isRichTooltip(it) ? 12 : 4));
+    case "badge":
+      return uniformRadii(it.label.trim() ? 8 : 3);
     case "box":
       if (it.corners) return { ...it.corners };
     // falls through
@@ -2628,7 +3107,7 @@ export function baseRadii(it: Item): Radii {
     case "fabMenu":
       return uniformRadii(0);
     case "iconButton":
-      return uniformRadii(scaleR((it.size ?? 48) / 2));
+      return uniformRadii(it.radiusTop ?? scaleR((it.size ?? 48) / 2));
     case "circularProgress":
     case "loadingIndicator":
       return uniformRadii((it.size ?? 48) / 2);
@@ -2659,6 +3138,18 @@ export const FAB_MENU_CLOSE = 56;
 export const FIXED_TABS_MAX = 5;
 /** width of one scrollable tab; M3 asks for at least 90dp */
 export const SCROLL_TAB_W = 96;
+/** how tall a tab row is when its tabs carry icons over their labels */
+export const TABS_ICON_H = 64;
+export const tabsWithIcons = (it: Item) => it.kind === "tabs" && (it.tabs ?? []).some((t) => !!t.icon);
+/** The three looks a tab row takes, kept in `variant`: M3's primary tabs (a short line under the
+ *  label), its secondary tabs (a thin line the tab's whole width), and a pill behind the label. */
+export type TabStyle = "primary" | "secondary" | "pill";
+export const TAB_STYLES: { key: TabStyle; variant: Variant; icon: string }[] = [
+  { key: "primary", variant: "filled", icon: "tab" },
+  { key: "secondary", variant: "outlined", icon: "horizontal_rule" },
+  { key: "pill", variant: "tonal", icon: "pill" },
+];
+export const tabStyleOf = (it: Item): TabStyle => TAB_STYLES.find((s) => s.variant === it.variant)?.key ?? "primary";
 
 /** a tab row scrolls once it holds more tabs than M3 fixes in place and they would not fit its width */
 export const isScrollableTabs = (it: Item) => {
@@ -2743,9 +3234,14 @@ export const connectSpecOf = (it: Item): ConnectSpec | undefined => {
       : it.kind === "chip"
         ? chipHeightOf(it) / 2
         : c?.outer ?? 0;
-  return c && { ...c, outer: scaleR(outer), inner: scaleR(c.inner) };
+  /* a button or icon button the author gave a corner radius keeps it, at the ends of a run too;
+     the inner corners never round more than the outer ones */
+  const o = isRadiusButton(it) && it.radiusTop !== undefined ? it.radiusTop : scaleR(outer);
+  return c && { ...c, outer: o, inner: Math.min(o, scaleR(c.inner)) };
 };
 export const connectable = (it: Item) => !!KIND_SPEC[it.kind].connect;
+/** a button or an icon button: round by default, with a corner radius the author may set in `radiusTop` */
+export const isRadiusButton = (it: Item) => it.kind === "button" || it.kind === "iconButton";
 /** two parts fuse when they share an axis and a family (buttons and icon buttons mix) */
 export const canJoin = (a: Item, b: Item) => {
   const sa = connectSpecOf(a);
@@ -2754,13 +3250,28 @@ export const canJoin = (a: Item, b: Item) => {
 };
 
 /* ---------- icon slots ---------- */
+/** a top app bar's trailing action icons, from the right edge inwards: `icon2` always holds its
+ *  place, the others only when set, so the canvas and the preview's tap areas line up */
+export const topBarTrailingOf = (it: Item): ("icon2" | "icon3" | "icon4")[] => [
+  "icon2",
+  ...(it.icon3 ? (["icon3"] as const) : []),
+  ...(it.icon4 ? (["icon4"] as const) : []),
+];
+
 export type IconSlot = { key: string; label: string; value: string | null };
 
 export function iconSlotsOf(it: Item): IconSlot[] {
   switch (it.kind) {
-    case "listItem":
     case "topAppBar":
+      return [
+        { key: "icon", label: t("leading"), value: it.icon },
+        { key: "icon2", label: t("trailing"), value: it.icon2 ?? null },
+        { key: "icon3", label: `${t("trailing")} 2`, value: it.icon3 ?? null },
+        { key: "icon4", label: `${t("trailing")} 3`, value: it.icon4 ?? null },
+      ];
+    case "listItem":
     case "searchBar":
+    case "textField":
       return [
         { key: "icon", label: t("leading"), value: it.icon },
         { key: "icon2", label: t("trailing"), value: it.icon2 ?? null },
@@ -2788,6 +3299,8 @@ export function iconSlotsOf(it: Item): IconSlot[] {
 export function setIconSlot(it: Item, key: string, v: string | null): Partial<Item> {
   if (key === "icon") return { icon: v };
   if (key === "icon2") return { icon2: v };
+  if (key === "icon3") return { icon3: v };
+  if (key === "icon4") return { icon4: v };
   if (key === "toggle") return { toggle: { ...(it.toggle ?? {}), icon: v } };
   if (key.startsWith("tab:")) {
     const i = Number(key.slice(4));

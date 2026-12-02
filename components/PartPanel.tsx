@@ -1,10 +1,19 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Reorder, useDragControls } from "motion/react";
 import {
   Action,
   BACK_TARGET,
+  BORDER_TOKENS,
+  ELEVATION_MAX,
+  PART_STATUSES,
+  PartState,
+  PartStatus,
+  READ_ONLY_KINDS,
+  STATE_KINDS,
+  STATUS_ICON,
+  statusTones,
   COLOR_TOKENS,
   ColorToken,
   ENTRY_BOUNDS,
@@ -15,17 +24,23 @@ import {
   LIST_STYLES,
   ListStyle,
   MENU_TARGET,
+  NEW_PART_KINDS,
+  NEW_PART_PREFIX,
+  SHOW_PREFIX,
+  shownPartOf,
   NavTab,
   Palette,
   Radii,
   TAPPABLE,
   TOGGLEABLE,
   Variant,
+  baseRadii,
   contentWidth,
   defaultTabsFor,
   halfWidth,
   isFab,
   isPhoneFrame,
+  frameIconOf,
   listStyleOf,
   listStylePatch,
   onToken,
@@ -36,7 +51,7 @@ import {
   variantStyle,
 } from "@/lib/tokens";
 import { Lang } from "@/lib/i18n";
-import { Icon, boxStyle } from "./M3Node";
+import { Icon, boxStyle, paintsBox } from "./M3Node";
 import { IconPicker } from "./IconPicker";
 import { CornerIcon, Field, IconBtn, RUN_CELL, Section, Segmented, Select, SelectOption, Slider } from "./ui";
 import { AiHooks, variantsOf } from "./Inspector";
@@ -369,18 +384,27 @@ export function PartHeader({
 }
 
 /** what a tap can be sent to: nothing, the screen it came from, a web page, or another screen */
-export function actionOptionsOf(item: Item, frame: Frame | null, frames: Frame[], lang: Lang): SelectOption[] {
+/** the parts on the selected part's screen a tap can bring up: a dialog, a menu, a sheet. The
+ *  editor knows the screen's parts and hands them down to every panel that picks a tap action. */
+export type ShowTarget = { id: string; label: string; icon: string };
+export const ShowTargets = createContext<ShowTarget[]>([]);
+
+export function actionOptionsOf(item: Item, frame: Frame | null, frames: Frame[], lang: Lang, shows: ShowTarget[] = []): SelectOption[] {
   return [
     { key: "none", label: t("none", lang), icon: "block" },
+    /* a part on this screen to bring up, named with what it says */
+    ...shows.filter((s) => s.id !== item.id).map((s) => ({ key: SHOW_PREFIX + s.id, label: `${t("showPart", lang)}: ${s.label}`, icon: s.icon })),
+    /* a part on a screen can bring up a sheet or a dialog that is not there yet: picking one makes it */
+    ...(frame ? NEW_PART_KINDS.filter((k) => k !== item.kind).map((k) => ({ key: NEW_PART_PREFIX + k, label: t(k === "dialog" ? "newDialog" : k === "menu" ? "newMenu" : "newSheet", lang), icon: "add" })) : []),
     /* a FAB opens a menu where another part would flip its own look */
-    ...(isFab(item.kind) ? [{ key: MENU_TARGET, label: t("fabMenuAction", lang), icon: "menu_open" }] : []),
+    ...(isFab(item.kind) || item.kind === "button" || item.kind === "iconButton" ? [{ key: MENU_TARGET, label: t("fabMenuAction", lang), icon: "menu_open" }] : []),
     ...(TOGGLEABLE.includes(item.kind) && !isFab(item.kind) ? [{ key: "toggle", label: t("toggleTitle", lang), icon: "swap_horiz" }] : []),
     { key: BACK_TARGET, label: t("back", lang), icon: "arrow_back" },
     { key: LINK_TARGET, label: t("openLink", lang), icon: "open_in_new" },
     ...[...frames]
       .sort((a, b) => a.x - b.x || a.y - b.y)
       .filter((f) => f.id !== frame?.id)
-      .map((f) => ({ key: f.id, label: f.name || t("screen", lang), icon: isPhoneFrame(f) ? "smartphone" : "desktop_windows" })),
+      .map((f) => ({ key: f.id, label: f.name || t("screen", lang), icon: frameIconOf(f) })),
   ];
 }
 
@@ -410,6 +434,7 @@ export function TriggerSection({
   head?: React.ReactNode;
 }) {
   const lang = useLang();
+  const shows = useContext(ShowTargets);
   const action = slot ? item.actions?.[slot] : item.action;
   const set = (next: Action | undefined) => {
     if (!slot) {
@@ -434,8 +459,9 @@ export function TriggerSection({
     <Section id="part-action" icon="ads_click" title={t("tapTo", lang)} p={p}>
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         {head}
-        <Select options={actionOptionsOf(item, frame, allFrames, lang)} value={action?.to ?? "none"} onChange={pick} p={p} label={t("tapTo", lang)} />
-        {isLink ? (
+        <Select options={actionOptionsOf(item, frame, allFrames, lang, shows)} value={action?.to ?? "none"} onChange={pick} p={p} label={t("tapTo", lang)} />
+        {/* a part brought up on this screen goes nowhere, so there is no map to draw */}
+        {shownPartOf(action) ? null : isLink ? (
           <LinkStage self={frame} selfRect={selfRect} action={action} onChange={set} p={p} />
         ) : (
           <TapStage frames={allFrames} self={frame} selfRect={selfRect} action={action} onChange={set} p={p} />
@@ -592,7 +618,114 @@ export function WidthRows({ value, min, max, step = 4, frameW, onChange, p, auto
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <Slider icon="width" title={t("width", lang)} value={value} min={Math.min(min, value)} max={Math.max(frameW, max)} step={step} onChange={(v) => onChange(v)} p={p} />
+      <PercentRow icon="width" title={t("widthPercent", lang)} value={value} of={frameW} min={min} onChange={onChange} p={p} />
       <WidthRun value={value} onChange={onChange} frameW={frameW} p={p} auto={auto} />
+    </div>
+  );
+}
+
+/** A measure as a share of the screen, the way CSS takes a width in %. It is set in dp all the
+ *  same: shortcut: the part keeps the dp it came to, so it does not follow a screen resized later
+ *  unless that screen's own resize carries it. */
+export function PercentRow({ icon, title, value, of, min = 0, onChange, p }: { icon: string; title: string; value: number; of: number; min?: number; onChange: (v: number) => void; p: Palette }) {
+  if (of <= 0) return null;
+  return (
+    <Slider
+      icon={icon}
+      title={title}
+      value={Math.round((value / of) * 100)}
+      min={Math.max(1, Math.ceil((min / of) * 100))}
+      max={100}
+      step={1}
+      unit="%"
+      onChange={(pct) => onChange(Math.max(min, Math.round((of * pct) / 100)))}
+      p={p}
+    />
+  );
+}
+
+/** Whether the part can be worked -- enabled, disabled, or read-only for a field -- and the status
+ *  colour it is drawn in: none, error, warning or success. Each status cell is painted in it. */
+export function StateRows({ item, onChange, p }: { item: Item; onChange: (patch: Partial<Item>) => void; p: Palette }) {
+  const lang = useLang();
+  const states = ["enabled", "disabled", ...(READ_ONLY_KINDS.includes(item.kind) ? ["readOnly"] : [])];
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      {STATE_KINDS.includes(item.kind) && (
+        <Segmented<string>
+          options={states.map((k) => ({ key: k, label: t(k as "enabled" | "disabled" | "readOnly", lang), style: RUN_CELL }))}
+          value={item.state ?? "enabled"}
+          onChange={(k) => onChange({ state: k === "enabled" ? undefined : (k as PartState) })}
+          p={p}
+          label={t("state", lang)}
+          tight
+        />
+      )}
+      <Segmented<string>
+        options={[
+          { key: "none", label: t("none", lang), style: RUN_CELL },
+          ...PART_STATUSES.map((s) => {
+            const [main, on] = statusTones(s, p);
+            return { key: s, icon: STATUS_ICON[s], title: t(s === "error" ? "errorState" : s, lang), style: { ...RUN_CELL, background: main, color: on } };
+          }),
+        ]}
+        value={item.status ?? "none"}
+        onChange={(k) => onChange({ status: k === "none" ? undefined : (k as PartStatus) })}
+        p={p}
+        label={t("status", lang)}
+        tight
+      />
+    </div>
+  );
+}
+
+/** What any part can take on top of its kind's own look, as CSS lets any box: an elevation, how
+ *  opaque it is, and a border. "Auto" leaves the kind's own. */
+export function EffectRows({ item, onChange, p }: { item: Item; onChange: (patch: Partial<Item>) => void; p: Palette }) {
+  const lang = useLang();
+  const boxed = paintsBox(item.kind);
+  const levels = ["auto", ...Array.from({ length: ELEVATION_MAX + 1 }, (_, i) => String(i))];
+  const widths = ["auto", "0", "1", "2", "4", "8"];
+  const bw = item.borderWidth;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      {boxed && (
+        <Segmented<string>
+          options={levels.map((k) => ({ key: k, label: k === "auto" ? t("autoWidth", lang) : k, title: k === "auto" ? t("autoWidth", lang) : `${t("elevation", lang)} ${k}`, style: RUN_CELL }))}
+          value={item.elevation === undefined ? "auto" : String(item.elevation)}
+          onChange={(k) => onChange({ elevation: k === "auto" ? undefined : Number(k) })}
+          p={p}
+          label={t("elevation", lang)}
+          tight
+        />
+      )}
+      <Slider icon="opacity" title={t("opacity", lang)} value={item.opacity ?? 100} min={0} max={100} step={1} unit="%" onChange={(v) => onChange({ opacity: v >= 100 ? undefined : v })} p={p} />
+      {boxed && (
+        <Segmented<string>
+          options={widths.map((k) => ({ key: k, label: k === "auto" ? t("autoWidth", lang) : `${k}`, title: k === "auto" ? t("autoWidth", lang) : `${t("borderWidth", lang)} ${k}dp`, style: RUN_CELL }))}
+          /* a width typed in elsewhere that is not one of the cells checks none of them */
+          value={bw === undefined ? "auto" : String(bw)}
+          onChange={(k) => onChange({ borderWidth: k === "auto" ? undefined : Number(k), ...(k === "auto" || k === "0" ? { borderColor: undefined } : {}) })}
+          p={p}
+          label={t("borderWidth", lang)}
+          tight
+        />
+      )}
+      {boxed && !!bw && (
+        <Segmented<string>
+          options={BORDER_TOKENS.map((tk) => ({
+            key: tk,
+            title: tk,
+            node: (item.borderColor ?? "outline") === tk ? <Icon name="check" size={18} /> : <span />,
+            style: { background: p[tk], color: p.surface, border: `1px solid ${p.outlineVariant}`, minWidth: 0, padding: 0 },
+          }))}
+          value={item.borderColor ?? "outline"}
+          onChange={(k) => onChange({ borderColor: k === "outline" ? undefined : (k as Item["borderColor"]) })}
+          p={p}
+          label={t("borderColor", lang)}
+          tight
+        />
+      )}
     </div>
   );
 }
@@ -634,7 +767,10 @@ export function IconRow({ slots, onPick, children, p }: { slots: { key: string; 
       <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
         {slots[0] && <IconCell icon={slots[0].value} open={open === slots[0].key} title={slots[0].title} onClick={() => setOpen(open === slots[0].key ? null : slots[0].key)} p={p} />}
         {children ? <div style={{ flex: 1, minWidth: 0 }}>{children}</div> : <span style={{ flex: 1 }} />}
-        {slots[1] && <IconCell icon={slots[1].value} open={open === slots[1].key} title={slots[1].title} onClick={() => setOpen(open === slots[1].key ? null : slots[1].key)} p={p} />}
+        {/* the trailing icons in the order they sit on the part: the first trailing slot is the outermost */}
+        {slots.slice(1).reverse().map((s) => (
+          <IconCell key={s.key} icon={s.value} open={open === s.key} title={s.title} onClick={() => setOpen(open === s.key ? null : s.key)} p={p} />
+        ))}
       </div>
       {picked && <IconPicker value={picked.value} onChange={(icon) => onPick(picked.key, icon)} onClose={() => setOpen(null)} palette={p} extras={picked.extras} />}
     </div>
@@ -729,6 +865,15 @@ export function EntryList({
                 onChange(removeTabPatch(item, i));
               }
             }}
+            onRemove={
+              canRemove
+                ? () => {
+                    if (pick === names[i]) setPick(null);
+                    keys.current.names = names.filter((_, j) => j !== i);
+                    onChange(removeTabPatch(item, i));
+                  }
+                : undefined
+            }
             p={p}
           />
         ))}
@@ -896,6 +1041,7 @@ function EntryRow({
   onDragStart,
   onDrag,
   onDragEnd,
+  onRemove,
   p,
 }: {
   id: string;
@@ -910,6 +1056,8 @@ function EntryRow({
   onDragStart: () => void;
   onDrag: (e: { clientX: number; clientY: number }) => void;
   onDragEnd: (e: { clientX: number; clientY: number }) => void;
+  /** takes the entry out; absent while the list is at its fewest */
+  onRemove?: () => void;
   p: Palette;
 }) {
   const lang = useLang();
@@ -950,6 +1098,7 @@ function EntryRow({
         </div>
       )}
       {icons && <IconCell icon={tab.icon || null} open={open} title={t("changeIcon", lang)} onClick={onPick} p={p} />}
+      {onRemove && <IconBtn icon="close" p={p} onClick={onRemove} title={t("delete", lang)} size={36} />}
     </Reorder.Item>
   );
 }
@@ -1142,58 +1291,45 @@ function CornerStage({ item, corners, max, onChange, p }: { item: Item; corners:
  *  reads as what a tap does, and the seed is what the canvas draws for the part today. */
 export function CornerRows({ item, onChange, p, max = 48 }: { item: Item; onChange: (patch: Partial<Item>) => void; p: Palette; max?: number }) {
   const lang = useLang();
-  const spec = KIND_SPEC[item.kind];
   const isBox = item.kind === "box";
-  const top = item.radiusTop ?? (isBox ? 0 : scaleR(spec.radius));
+  /* what the canvas draws today: the seed for either mode */
+  const drawn = baseRadii(item);
+  const top = item.radiusTop ?? drawn.tl;
   const bottom = isBox ? (item.radiusBottom ?? 0) : top;
   const corners: Radii | undefined = item.corners ?? (isBox && top !== bottom ? { tl: top, tr: top, bl: bottom, br: bottom } : undefined);
   const each = !!corners;
-  const toggle = () =>
-    onChange(each ? { corners: undefined, radiusTop: corners!.tl, radiusBottom: isBox ? corners!.tl : undefined } : { corners: { tl: top, tr: top, bl: bottom, br: bottom } });
-  const modeButton = (
-    <button
-      type="button"
-      onClick={toggle}
-      title={t("cornersEach", lang)}
-      aria-label={t("cornersEach", lang)}
-      aria-pressed={each}
-      className="m3-press"
-      style={{
-        width: 32,
-        height: 32,
-        flex: "0 0 auto",
-        borderRadius: 16,
-        border: "none",
-        padding: 0,
-        /* painted like the number box beside the slider, so it reads as a thing to tap and not a label */
-        background: each ? p.secondaryContainer : p.surfaceContainerHigh,
-        color: each ? p.onSecondaryContainer : p.onSurfaceVariant,
-        cursor: "pointer",
-        display: "grid",
-        placeItems: "center",
-      }}
-    >
-      <Icon name={each ? "crop_free" : "rounded_corner"} size={20} />
-    </button>
-  );
-  if (!corners) {
-    return (
-      <Slider
-        iconNode={modeButton}
-        title={t("cornerRadius", lang)}
-        value={top}
-        min={0}
-        max={max}
-        step={1}
-        onChange={(r) => onChange(isBox ? { radiusTop: r, radiusBottom: r } : { radiusTop: r })}
-        p={p}
-      />
-    );
-  }
+  const setMode = (k: "all" | "each") => {
+    if ((k === "each") === each) return;
+    onChange(each ? { corners: undefined, radiusTop: corners!.tl, radiusBottom: isBox ? corners!.tl : undefined } : { corners: drawn });
+  };
   return (
-    <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
-      {modeButton}
-      <CornerStage item={item} corners={corners} max={max} onChange={(c) => onChange({ corners: c })} p={p} />
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      {/* the two modes, named: one radius for the whole part, or each corner on a drawing of it */}
+      <Segmented<"all" | "each">
+        options={[
+          { key: "all", icon: "rounded_corner", label: t("cornersAll", lang) },
+          { key: "each", icon: "crop_free", label: t("cornersEach", lang) },
+        ]}
+        value={each ? "each" : "all"}
+        onChange={setMode}
+        p={p}
+        height={40}
+        label={t("cornerRadius", lang)}
+      />
+      {corners ? (
+        <CornerStage item={item} corners={corners} max={max} onChange={(c) => onChange({ corners: c })} p={p} />
+      ) : (
+        <Slider
+          icon="rounded_corner"
+          title={t("cornerRadius", lang)}
+          value={top}
+          min={0}
+          max={max}
+          step={1}
+          onChange={(r) => onChange(isBox ? { radiusTop: r, radiusBottom: r } : { radiusTop: r })}
+          p={p}
+        />
+      )}
     </div>
   );
 }

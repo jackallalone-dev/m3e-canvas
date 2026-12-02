@@ -1,5 +1,5 @@
 import { shareable } from "./share";
-import { BACK_TARGET, CAROUSEL_LAYOUTS, DATE_LAYOUTS, KIND_ORDER, LINK_TARGET, MENU_TARGET, TIME_LAYOUTS, VARIANTS, frameLengthOf, frameSizeOf, isCardAlign, isCardImagePos, isPlace, isPlatform, isTextToken, isTrackThickness, type Doc, type Frame } from "./tokens";
+import { BACK_TARGET, SHOW_PREFIX, CAROUSEL_LAYOUTS, DATE_LAYOUTS, KIND_ORDER, LINK_TARGET, MENU_TARGET, TIME_LAYOUTS, VARIANTS, frameLengthOf, frameSizeOf, isCardAlign, isCardImagePos, isPlace, isPlatform, isTextToken, isTrackThickness, isElevation, isOpacity, isBorderWidth, isBorderToken, BORDER_TOKENS, isPartState, isPartStatus, PART_STATES, PART_STATUSES, type Doc, type Frame } from "./tokens";
 
 /* What is wrong with a design, in words. `isProject` in project.ts answers yes or no, which is
  * all the editor needs to refuse a file; whoever wrote the file, a person or a model, needs to
@@ -40,11 +40,20 @@ function checkItem(item: unknown, path: string, out: Problem[]) {
   if (typeof item.label !== "string") bad("label", 'every item needs a label; use "" for none');
   if (typeof item.icon !== "string" && item.icon !== null) bad("icon", "icon must be a Material Symbols name or null; it cannot be left out");
   if (!VARIANT_KEYS.includes(item.variant as string)) bad("variant", `variant must be one of ${VARIANT_KEYS.join(", ")}`);
-  for (const key of ["supporting", "note"]) if (item[key] !== undefined && typeof item[key] !== "string") bad(key, `${key} must be a string`);
+  if (item.openIcon !== undefined && item.openIcon !== null && typeof item.openIcon !== "string") bad("openIcon", "openIcon must be a Material Symbols name or null");
+  if (item.openVariant !== undefined && !VARIANT_KEYS.includes(item.openVariant as string)) bad("openVariant", `openVariant must be one of ${VARIANT_KEYS.join(", ")}`);
+  for (const key of ["supporting", "note", "text"]) if (item[key] !== undefined && typeof item[key] !== "string") bad(key, `${key} must be a string`);
   for (const key of ["selected", "count", "size", "size2", "radiusTop", "radiusBottom", "value"]) if (item[key] !== undefined && !Number.isFinite(item[key])) bad(key, `${key} must be a number`);
   for (const key of ["railExpanded", "railModal", "collapseOnScroll", "hideOnScroll", "clock24", "inline", "horizontal"]) if (item[key] !== undefined && typeof item[key] !== "boolean") bad(key, `${key} must be true or false`);
+  if (item.state !== undefined && !isPartState(item.state)) bad("state", `state must be one of ${PART_STATES.join(", ")}; leave it out for enabled`);
+  if (item.status !== undefined && !isPartStatus(item.status)) bad("status", `status must be one of ${PART_STATUSES.join(", ")}`);
+  if (item.elevation !== undefined && !isElevation(item.elevation)) bad("elevation", "elevation must be a whole number from 0 to 5");
+  if (item.opacity !== undefined && !isOpacity(item.opacity)) bad("opacity", "opacity must be a whole number from 0 to 100");
+  if (item.borderWidth !== undefined && !isBorderWidth(item.borderWidth)) bad("borderWidth", "borderWidth must be a whole number from 0 to 8");
+  if (item.borderColor !== undefined && !isBorderToken(item.borderColor)) bad("borderColor", `borderColor must be one of ${BORDER_TOKENS.join(", ")}`);
   if (item.trackThickness !== undefined && !isTrackThickness(item.trackThickness)) bad("trackThickness", "trackThickness must be a whole number from 2 to 16");
   if (item.imagePos !== undefined && !isCardImagePos(item.imagePos)) bad("imagePos", "imagePos is not a known image position");
+  if (item.textWidth !== undefined && !(Number.isFinite(item.textWidth) && (item.textWidth as number) > 0)) bad("textWidth", "textWidth must be a number above 0");
   if (item.imageSize !== undefined && !(Number.isFinite(item.imageSize) && (item.imageSize as number) > 0)) bad("imageSize", "imageSize must be a number above 0");
   if (item.contentAlign !== undefined && !isCardAlign(item.contentAlign)) bad("contentAlign", "contentAlign is not a known alignment");
   if (item.textAlign !== undefined && !isCardAlign(item.textAlign)) bad("textAlign", "textAlign is not a known alignment");
@@ -89,6 +98,7 @@ function checkFrame(frame: unknown, path: string, out: Problem[]) {
   for (const key of ["x", "y"]) if (!Number.isFinite(frame[key])) out.push({ path: `${path}.${key}`, message: `${key} must be a number (got ${show(frame[key])})` });
   for (const key of ["w", "h", "length"]) if (frame[key] !== undefined && !(Number.isFinite(frame[key]) && (frame[key] as number) > 0)) out.push({ path: `${path}.${key}`, message: `${key} must be a number above 0 (got ${show(frame[key])})` });
   if (frame.note !== undefined && typeof frame.note !== "string") out.push({ path: `${path}.note`, message: "note must be a string" });
+  if (frame.fullScreen !== undefined && typeof frame.fullScreen !== "boolean") out.push({ path: `${path}.fullScreen`, message: `fullScreen must be true or false (got ${show(frame.fullScreen)})` });
   if (frame.place !== undefined && !isPlace(frame.place)) out.push({ path: `${path}.place`, message: `place must be top, center, bottom or spread (got ${show(frame.place)})` });
 }
 
@@ -129,7 +139,9 @@ function warn(doc: Record<string, unknown>, out: Problem[]) {
     g.items.forEach((it, k) => {
       if (!isRecord(it)) return;
       for (const [path, action] of targetsOf(it, `groups[${i}].items[${k}]`)) {
-        if (!leadsSomewhere(action, frameIds)) out.push({ path, message: `${show(action.to)} is not a screen id; use one of ${names}, or "back"` });
+        /* a tap may also bring up a part on its screen, named "show:" and the part's id */
+        const shows = typeof action.to === "string" && action.to.startsWith(SHOW_PREFIX) && seen.has(action.to.slice(SHOW_PREFIX.length));
+        if (!shows && !leadsSomewhere(action, frameIds)) out.push({ path, message: `${show(action.to)} is not a screen id; use one of ${names}, "back", or "show:" and the id of a part on the same screen` });
       }
     });
   });

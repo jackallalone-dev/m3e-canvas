@@ -35,7 +35,7 @@ import {
   splitMenuRisesAt,
   menuUp,
   opensMenu,
-  splitOpens,
+  dropsMenu,
   hasPickerFields,
   migrateCarousel,
   migrateFabMenu,
@@ -85,6 +85,19 @@ import {
   uiFontFamily,
   normalizeTheme,
   setGlobalShape,
+  setGlobalNav,
+  OVERLAY_KINDS,
+  newPartOf,
+  CONTAINER_KINDS,
+  descendantsOf,
+  nestOffset,
+  paintOrder,
+  liftToTop,
+  raiseDropped,
+  type NewPartKind,
+  SHOW_PREFIX,
+  navInsetOf,
+  type SystemNav,
   MEASURED,
   NAV_BAR_H,
   Palette,
@@ -115,6 +128,8 @@ import { CORNER_GAIN, CORNERS, HandleSide, SizeHandles } from "@/components/Size
 import { LayersPanel } from "@/components/Layers";
 import { FrameSizePicker, Inspector } from "@/components/Inspector";
 import { FrameInspector } from "@/components/FramePanel";
+import { SystemBars } from "@/components/SystemBars";
+import { ShowTargets, type ShowTarget } from "@/components/PartPanel";
 import { Preview } from "@/components/Preview";
 import { Logo } from "@/components/Logo";
 import { LogoSwap } from "@/components/LogoSwap";
@@ -139,7 +154,7 @@ import { MotionPanel, ShapePanel, TypePanel } from "@/components/ThemePanel";
 import { ThemeContext, ensureFontLoaded, ensureLangFontLoaded } from "@/lib/theme";
 import { BottomSheet, MobileActionBar, MobileInspector, MobileLang, MobileSettings } from "@/components/Mobile";
 import { ConfirmDialog, IconBtn, Segmented } from "@/components/ui";
-import { Lang, LangContext, SEED_TEXT, getLang, setGlobalLang, t, translateDefaultFrameName, translateDefaultText } from "@/lib/i18n";
+import { KIND_TEXT, Lang, LangContext, SEED_TEXT, getLang, setGlobalLang, t, translateDefaultFrameName, translateDefaultText } from "@/lib/i18n";
 
 /** the screens while a model drafts: primary, tertiary and primary container, drifting */
 const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
@@ -191,6 +206,8 @@ type Snap = { groupId: string; index: number; pull: number };
 /** alignment guide: the snapped position plus the line to draw */
 type Guide = { x?: number; y?: number; gx?: number; gy?: number };
 const GUIDE_PX = 7;
+/** the padding lines inside a component a part snaps to: M3's 8, 16 and 24dp spacing steps */
+const INNER_INSETS = [8, 16, 24];
 
 /** Material's 4dp grid: a coordinate rounded to it, measured from the screen's corner */
 const GRID = 4;
@@ -241,7 +258,7 @@ type Gesture =
       groups: { id: string; x: number; y: number }[];
       moved: boolean;
     }
-  | { kind: "group"; id: string; sx: number; sy: number; gx: number; gy: number; moved: boolean; overBin: boolean; guide?: Guide | null }
+  | { kind: "group"; id: string; sx: number; sy: number; gx: number; gy: number; moved: boolean; overBin: boolean; guide?: Guide | null; kids?: { id: string; x: number; y: number }[] }
   | {
       /** several selected parts carried together; they are lifted out of their runs once the
        *  pointer has travelled, and a press that never moves selects just the pressed part */
@@ -276,15 +293,15 @@ type Snapshot = { groups: Group[]; frames: Frame[]; meta?: DocMeta };
 const HANDLED = new Set<Kind>([
   "button", "iconButton", "chip", "splitButton", "fab", "extendedFab",
   "linearProgress", "circularProgress", "loadingIndicator", "slider", "carousel",
-  "card", "box", "bottomSheet", "image", "camera", "map", "listItem", "searchBar", "textField", "select", "switch", "divider",
-  "topAppBar", "bottomNav", "tabs", "navRail",
+  "card", "box", "bottomSheet", "sideSheet", "image", "camera", "map", "listItem", "searchBar", "textField", "select", "switch", "divider",
+  "topAppBar", "bottomNav", "tabs", "navRail", "menu",
 ]);
 /** parts held by the four points around them: a circle's diameter, a label's height */
 const ROUND = new Set<Kind>(["iconButton", "chip", "splitButton", "fab", "extendedFab", "circularProgress", "loadingIndicator"]);
 /** the button family: sized on the button scale rather than by the bounds their kind is given */
 const BUTTON_LIKE = new Set<Kind>(["button", "iconButton", "chip", "splitButton", "fab", "extendedFab"]);
 /** these are held by their two ends; they have no height of their own to pull on */
-const WIDE = new Set<Kind>(["linearProgress", "slider", "listItem", "searchBar", "textField", "select", "switch", "divider", "topAppBar", "bottomNav", "tabs"]);
+const WIDE = new Set<Kind>(["linearProgress", "slider", "listItem", "searchBar", "textField", "select", "switch", "divider", "topAppBar", "bottomNav", "tabs", "menu"]);
 const BAR_SIDES = ["left", "right"] as const;
 /** a carousel runs the width of the screen, a rail the height of it: only the other measure is pulled on */
 const TALL = new Set<Kind>(["carousel", "navRail"]);
@@ -315,12 +332,8 @@ const SEED_FRAMES: Frame[] = [{ id: "seedF1", name: "Home", x: 0, y: 0 }];
  *  bar flush with the old 80dp bottom; keep it on the bottom edge. */
 function migrateGroups(groups: Group[], frames: Frame[]): Group[] {
   const oldNavH = KIND_SPEC.bottomNav.h - NAV_BAR_H;
-  /* a badge was a part of its own once; it is gone, and a sketch that held one loses it */
-  const kept = groups
-    .map((g) => ({ ...g, items: g.items.filter((it) => (it.kind as string) !== "badge") }))
-    .filter((g) => g.items.length > 0);
   /* a menu used to be a part of its own; now it is something a FAB is asked to open */
-  let out = kept.map((g) => (g.items.some((it) => it.kind === "fabMenu") ? { ...g, items: g.items.map(migrateFabMenu) } : g));
+  let out = groups.map((g) => (g.items.some((it) => it.kind === "fabMenu") ? { ...g, items: g.items.map(migrateFabMenu) } : g));
   /* a carousel used to be one box with one caption and one destination; now every card has its own */
   out = out.map((g) => (g.items.some((it) => it.kind === "carousel" && (it.label || it.action)) ? { ...g, items: g.items.map(migrateCarousel) } : g));
   /* a picker used to carry a chosen day and time; it shows today and now, so those fields go */
@@ -676,6 +689,7 @@ export default function Editor({
   const p = useMemo(() => paletteOf(paletteKey, customPalette, theme), [paletteKey, customPalette, theme]);
   /* corner helpers read the shape scale outside React; keep it current before anything renders */
   setGlobalShape(theme.shape);
+  setGlobalNav(theme.systemNav);
 
   const canvasRef = useRef<HTMLDivElement>(null);
   const measureEls = useRef<Map<string, HTMLElement>>(new Map());
@@ -1452,11 +1466,21 @@ export default function Editor({
       const tol = GUIDE_PX / viewRef.current.z;
       const xs: number[] = [];
       const ys: number[] = [];
+      const cx = left + sz.w / 2;
+      const cy = top + sz.h / 2;
       for (const g of groupsRef.current) {
         for (const pl of layoutOf(g, widthsRef.current)) {
           if (skip.has(pl.item.id)) continue;
           xs.push(pl.x, pl.x + pl.w / 2, pl.x + pl.w);
           ys.push(pl.y, pl.y + pl.h / 2, pl.y + pl.h);
+          /* a part dropped inside another (a box, a card, a sheet) also lines up with the
+             component's padding, the way a part on a screen lines up with the screen's margin */
+          if (cx > pl.x && cx < pl.x + pl.w && cy > pl.y && cy < pl.y + pl.h && pl.w > sz.w && pl.h > sz.h) {
+            for (const inset of INNER_INSETS) {
+              xs.push(pl.x + inset, pl.x + pl.w - inset);
+              ys.push(pl.y + inset, pl.y + pl.h - inset);
+            }
+          }
         }
       }
       if (frameRef.current === "phone") {
@@ -1584,7 +1608,7 @@ export default function Editor({
       setGesture(mg);
       return;
     }
-    if (g.free) {
+    if (g.free || (g.items.length === 1 && CONTAINER_KINDS.includes(item.kind) && descendantsOf(groupsRef.current, g.id, widthsRef.current).length > 0)) {
       setSelectedIds((cur) => (e.shiftKey ? [...cur.filter((x) => !g.items.some((it) => it.id === x)), ...g.items.map((it) => it.id)] : g.items.map((it) => it.id)));
       setSelectedFrameId(null);
       setSelectedLinkId(null);
@@ -2243,8 +2267,12 @@ export default function Editor({
           if (Math.hypot(dx, dy) * z < 4) return;
           g.moved = true;
           snapshot();
+          /* what was put on the group goes with it, from where it stood when the drag began */
+          const kids = new Set(descendantsOf(groupsRef.current, g.id, widthsRef.current));
+          g.kids = groupsRef.current.filter((x) => kids.has(x.id)).map((x) => ({ id: x.id, x: x.x, y: x.y }));
         }
         instantRef.current.add(g.id);
+        for (const k of g.kids ?? []) instantRef.current.add(k.id);
         g.overBin = inBin(e.clientX);
         const gr = groupsRef.current.find((x) => x.id === g.id);
         if (!gr) return;
@@ -2254,7 +2282,10 @@ export default function Editor({
         const moved = { ...gr, x: g.gx + dx, y: g.gy + dy };
         const loose = e.ctrlKey || e.metaKey;
         const b = groupBounds(moved, widthsRef.current);
-        const guide = loose || g.overBin ? null : guideFor(b.l, b.t, { w: b.r - b.l, h: b.b - b.t }, new Set(gr.items.map((it) => it.id)));
+        /* it lines up with what is around it, not with what it carries */
+        const kidIds = new Set((g.kids ?? []).map((k) => k.id));
+        const own = new Set([...gr.items, ...groupsRef.current.filter((x) => kidIds.has(x.id)).flatMap((x) => x.items)].map((it) => it.id));
+        const guide = loose || g.overBin ? null : guideFor(b.l, b.t, { w: b.r - b.l, h: b.b - b.t }, own);
         g.guide = guide;
         setGesture({ ...g });
         const f = frameOfGroup(moved, framesRef.current, widthsRef.current);
@@ -2265,7 +2296,10 @@ export default function Editor({
               x: guide?.x !== undefined ? Math.round(moved.x + guide.x - b.l) : onGrid(moved.x, f?.x ?? 0),
               y: guide?.y !== undefined ? Math.round(moved.y + guide.y - b.t) : onGrid(moved.y, f?.y ?? 0),
             };
-        setGroups((gs) => gs.map((x) => (x.id === g.id ? placed : x)));
+        const kidAt = new Map((g.kids ?? []).map((k) => [k.id, k]));
+        const ddx = placed.x - g.gx;
+        const ddy = placed.y - g.gy;
+        setGroups((gs) => gs.map((x) => (x.id === g.id ? placed : kidAt.has(x.id) ? { ...x, x: kidAt.get(x.id)!.x + ddx, y: kidAt.get(x.id)!.y + ddy } : x)));
         return;
       }
       if (g.kind === "multi") {
@@ -2410,6 +2444,9 @@ export default function Editor({
       if (g?.kind === "group" && g.moved && inBin(e.clientX)) {
         setGroups((gs) => gs.filter((x) => x.id !== g.id));
         setSelectedIds([]);
+      } else if (g?.kind === "group" && g.moved) {
+        /* dropped, it comes to the front -- onto a sheet or a dialog drawn over it too */
+        setGroups((gs) => raiseDropped(gs, new Set([g.id]), widthsRef.current));
       }
       if (g?.kind === "multi") {
         if (!g.moved) {
@@ -2436,7 +2473,7 @@ export default function Editor({
           return;
         }
         const from = g.from;
-        setGroups((gs) => landMoved(gs, moving, from, framesRef.current, widthsRef.current));
+        setGroups((gs) => raiseDropped(landMoved(gs, moving, from, framesRef.current, widthsRef.current), moving, widthsRef.current));
       }
     };
     /* Ctrl (or Cmd) pressed or released while the pointer is still: a selection being carried
@@ -2532,9 +2569,23 @@ export default function Editor({
     };
   };
 
-  const patchSelected = (patch: Partial<Item>) => {
+  const patchSelected = (asked: Partial<Item>) => {
     if (!primaryId) return;
     const id = primaryId;
+    /* "open a new bottom sheet / dialog": the part is made on the tapped part's screen and the
+     * tap is sent to it, in the same undo step */
+    const kind = newKindIn(asked);
+    const src = groupsRef.current.find((g) => g.items.some((it) => it.id === id));
+    const srcItem = src?.items.find((it) => it.id === id);
+    const srcSz = srcItem ? sizeOf(srcItem, widthsRef.current) : null;
+    /* a menu asked for by a bar's leading icon opens at the left, one from its trailing icons at the right */
+    const slot = Object.entries(asked.actions ?? {}).find(([, a]) => newPartOf(a))?.[0];
+    const from =
+      src && srcSz && selectedPartFrame
+        ? { x: src.x, y: src.y, w: srcSz.w, h: srcSz.h, leading: slot ? slot === "icon" : src.x + srcSz.w / 2 < selectedPartFrame.x + frameSizeOf(selectedPartFrame).w / 2 }
+        : undefined;
+    const sheet = kind && selectedPartFrame ? newOverlayOn(selectedPartFrame, kind, from) : null;
+    const patch = sheet ? sendToNew(asked, sheet.items[0].id) : asked;
     /* a locked part is not to be changed at all: its panel is behind a blur, and anything that
      * asks for a change anyway -- a shortcut, the phone's panel -- is turned away here */
     if (groupsRef.current.some((g) => g.locked && g.items.some((it) => it.id === id))) {
@@ -2569,6 +2620,7 @@ export default function Editor({
     if (dragRef.current?.item.id === id) {
       dragRef.current.item = { ...dragRef.current.item, ...patch };
     }
+    if (sheet) setGroups((gs) => [...gs, sheet]);
   };
 
   const deleteSelected = useCallback(() => {
@@ -3127,6 +3179,32 @@ export default function Editor({
    *  the view is looking, landing as a drop there would. Over a screen it is kept inside it and
    *  nudged down when that spot is already taken; over empty canvas it stays at the centre of
    *  the view, so the new part is always in sight */
+  /** the kind of part a patch asks to be made, from the part's own tap or one of its places */
+  const newKindIn = (patch: Partial<Item>) => newPartOf(patch.action) ?? Object.values(patch.actions ?? {}).map(newPartOf).find(Boolean) ?? null;
+  /** a bottom sheet standing on the foot of a screen as wide as it, a dialog in its middle, or a
+   *  menu hanging under the part that opens it, at the side of the place tapped */
+  const newOverlayOn = (f: Frame, kind: NewPartKind, from?: { x: number; y: number; w: number; h: number; leading: boolean }): Group => {
+    const { w, h } = frameSizeOf(f);
+    const item: Item = kind === "bottomSheet" ? { ...makeItem("bottomSheet"), size: w } : makeItem(kind);
+    const sz = sizeOf(item, widthsRef.current);
+    if (kind === "menu" && from) {
+      const x = from.leading ? from.x + 8 : from.x + from.w - sz.w - 8;
+      return landNewPart(item, clamp(x, f.x, f.x + w - sz.w), Math.min(from.y + from.h, f.y + h - sz.h), () => true);
+    }
+    return kind === "bottomSheet"
+      ? landNewPart(item, f.x, f.y + h - sz.h, () => true)
+      : landNewPart(item, Math.round(f.x + (w - sz.w) / 2), Math.round(f.y + (h - sz.h) / 2), () => true);
+  };
+  /** the patch with every ask for a new part sent to the part just made */
+  const sendToNew = (patch: Partial<Item>, newId: string): Partial<Item> => {
+    const to = (a: Action): Action => (newPartOf(a) ? { ...a, to: SHOW_PREFIX + newId } : a);
+    return {
+      ...patch,
+      ...(patch.action ? { action: to(patch.action) } : {}),
+      ...(patch.actions ? { actions: Object.fromEntries(Object.entries(patch.actions).map(([k, a]) => [k, to(a)])) } : {}),
+    };
+  };
+
   const addPart = (kind: Kind) => {
     /* a snapped drop still settling is committed and rendered first, so the undo step taken
      * below sees it and the free-spot search counts it */
@@ -3204,6 +3282,24 @@ export default function Editor({
         z,
       });
     }
+  };
+
+  /** the device's navigation sets how far a navigation bar reaches below its destinations: a bar
+   *  standing on the foot of its screen keeps standing on it as it grows or shrinks */
+  const setSystemNav = (n: SystemNav) => {
+    const d = navInsetOf(n) - navInsetOf(theme.systemNav);
+    if (!d) return;
+    const frames = framesRef.current;
+    const widths = widthsRef.current;
+    /* measured with the inset the bars have now, before the theme changes it */
+    setGroups(
+      groupsRef.current.map((g) => {
+        if (!g.items.some((it) => it.kind === "bottomNav")) return g;
+        const f = frameOfGroup(g, frames, widths);
+        return f && Math.abs(groupBounds(g, widths).b - (f.y + frameLengthOf(f))) <= 1 ? { ...g, y: g.y - d } : g;
+      }),
+    );
+    patchTheme({ systemNav: n === "buttons" ? n : undefined });
   };
 
   const patchFrame = (id: string, patch: Partial<Frame>) => {
@@ -3948,6 +4044,16 @@ export default function Editor({
     return m;
   }, [groups, frames, frame, widths]);
 
+  /** the parts on the selected part's screen a tap can bring up, for the panel's tap action */
+  const showTargets = useMemo<ShowTarget[]>(() => {
+    if (!selectedPartFrame) return [];
+    return groups
+      .filter((g) => frameOf.get(g.id) === selectedPartFrame.id)
+      .flatMap((g) => g.items)
+      .filter((it) => OVERLAY_KINDS.includes(it.kind))
+      .map((it) => ({ id: it.id, label: `${KIND_TEXT[lang][it.kind]?.noun ?? KIND_SPEC[it.kind].label}${it.label.trim() ? ` "${it.label.trim()}"` : ""}`, icon: KIND_SPEC[it.kind].paletteIcon }));
+  }, [groups, frameOf, selectedPartFrame, lang]);
+
   /** the screen whose layers the panel lists: the selection's, else the chosen one */
   const layersFrame = useMemo(() => {
     if (frame !== "phone") return null;
@@ -3984,6 +4090,25 @@ export default function Editor({
     setGroups((gs) => [...gs.filter((g) => !inFrame.has(g.id)), ...ordered]);
   };
 
+  /** A group put on a container from the Layers panel, or let out of the one it is on: it is
+   *  moved there on the canvas, with what is on it, since what a part is on is where it lies. */
+  const nestGroup = (id: string, into: string | null) => {
+    const gs = groupsRef.current;
+    const w = widthsRef.current;
+    const g = gs.find((x) => x.id === id);
+    if (!g || g.locked) return;
+    const f = frameOfGroup(g, framesRef.current, w);
+    const off = nestOffset(gs, id, into, w, f ? f.y + frameLengthOf(f) : Infinity);
+    if (!off) {
+      if (into) showToast(t("tooBigToNest"));
+      return;
+    }
+    const moving = new Set([id, ...descendantsOf(gs, id, w)]);
+    snapshot();
+    setGroups((prev) => prev.map((x) => (moving.has(x.id) ? { ...x, x: x.x + off.dx, y: x.y + off.dy } : x)));
+    setSelectedIds(g.items.map((it) => it.id));
+  };
+
   /** flips a group's lock from its row's lock icon in the Layers panel */
   const toggleGroupLock = (id: string) => {
     snapshot();
@@ -4017,6 +4142,18 @@ export default function Editor({
     }
     setGroups((gs) => gs.map((x) => (x.id === groupId ? { ...x, items, pos } : x)));
   };
+
+  /* what is being carried is drawn over everything while it moves; otherwise the list order,
+   * with whatever lies on a sheet or a dialog drawn on it */
+  const carriedIds = new Set(
+    gesture?.kind === "group" && gesture.moved
+      ? [gesture.id, ...(gesture.kids ?? []).map((k) => k.id)]
+      : gesture?.kind === "multi" && gesture.moved
+        ? (gesture.start ?? []).map((o) => o.id)
+        : [],
+  );
+  /* lifted first, then each group drawn on the container it is on */
+  const drawOrder = paintOrder(liftToTop(groups, carriedIds), widths);
 
   const renderGroup = (g: Group, ox: number, oy: number) => {
     const modalRail = modalRailOf(g);
@@ -4107,7 +4244,7 @@ export default function Editor({
     const corner = g.items.length === 1 && isFab(g.items[0].kind) ? sizeOf(g.items[0], widths) : null;
     /* a split button's menu drops below the button or rises above it, whichever its screen has
      * room for; a rising one hangs the run from its own bottom, so the button never moves */
-    const menuPart = g.items.length === 1 && g.items[0].id === menuId && splitOpens(g.items[0]) ? g.items[0] : null;
+    const menuPart = g.items.length === 1 && g.items[0].id === menuId && dropsMenu(g.items[0]) ? g.items[0] : null;
     const rises = !!menuPart && splitMenuRisesAt(menuPart, g.y, frameOfGroup(g, framesRef.current, widths) ?? null);
     /* The corner is held by the run's own translate rather than by the offset it is animated to.
      * Both halves of it -- the size in pixels and the box's own 100% -- are then settled by the
@@ -4564,6 +4701,7 @@ export default function Editor({
                     onToggleLock={toggleGroupLock}
                     onReorderItems={reorderGroupItems}
                     onDragging={onLayerDragging}
+                    onNest={nestGroup}
                   />
                 )}
               </div>
@@ -4702,7 +4840,7 @@ export default function Editor({
                             transition: lengthDragId === f.id ? undefined : SIZE_TRANSITION,
                           }}
                         >
-                          {groups
+                          {drawOrder
                             .filter((g) => frameOf.get(g.id) === f.id)
                             .map((g) => renderGroup(g, f.x, f.y))}
                           {groups.some((g) => frameOf.get(g.id) === f.id && modalRailOf(g)) && (
@@ -4712,6 +4850,7 @@ export default function Editor({
                           {h > fold && (
                             <div aria-hidden style={{ position: "absolute", left: 0, right: 0, top: fold, borderTop: `2px dashed ${p.outline}`, opacity: 0.6, pointerEvents: "none", zIndex: 2 }} />
                           )}
+                          <SystemBars frame={f} p={p} />
                           {draftBusy && (
                             <div style={{ position: "absolute", inset: 0, zIndex: 90, background: canvasBg, display: "grid", placeItems: "center" }}>
                               <LoadingIndicator size={96} color="url(#m3e-drafting)" />
@@ -4752,7 +4891,7 @@ export default function Editor({
                   );
                 })}
 
-              {groups
+              {drawOrder
                 .filter((g) => !frameOf.has(g.id))
                 .map((g) => renderGroup(g, 0, 0))}
 
@@ -5221,9 +5360,12 @@ export default function Editor({
                   onPlace={(pl) => setPlace(selectedFrame, pl)}
                   minLength={selectedMinLength}
                   onLength={(length) => setFrameLength(selectedFrame.id, length)}
+                  systemNav={theme.systemNav ?? "gesture"}
+                  onSystemNav={setSystemNav}
                   ai={{ ready: aiReady, reason: aiReason, busy: aiBusy && aiFrameId === selectedFrame.id, onRun: () => runAi("describe", selectedFrame), onCancel: cancelAi }}
                 />
               ) : rightTab === "edit" ? (
+                <ShowTargets.Provider value={showTargets}>
                 <Inspector
                   ai={{
                     ready: aiReady && !!tidyTarget,
@@ -5257,6 +5399,7 @@ export default function Editor({
                   onGroup={groupSelected}
                   onUngroup={ungroupSelected}
                 />
+                </ShowTargets.Provider>
               ) : (
                 <PromptPanel
                   doc={doc}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import {
   Action,
   BUTTON_H_MAX,
@@ -32,13 +32,17 @@ import {
   frameSizeOf,
   isFab,
   toggleIcon,
+  connectSpecOf,
+  buttonMenu,
+  menuOpenIcon,
+  shownPartOf,
 } from "@/lib/tokens";
 import { IconPicker } from "./IconPicker";
 import { Icon, M3Static } from "./M3Node";
 import { Field, NamedSizes, PanelShell, Section, Segmented, Select, SelectOption, Slider, Toggle } from "./ui";
 import { AiHooks } from "./Inspector";
 import { LinkStage, TapStage } from "./TapStage";
-import { AlignBox, EntryList, IconCell, NoteSection, PartHeader, PartTabs, PlaceFn, StyleRun, Tab, WidthRun, actionOptionsOf } from "./PartPanel";
+import { AlignBox, EffectRows, StateRows, EntryList, IconCell, NoteSection, PartHeader, PartTabs, PercentRow, PlaceFn, ShowTargets, StyleRun, Tab, WidthRun, actionOptionsOf } from "./PartPanel";
 import { KIND_TEXT, t, useLang } from "@/lib/i18n";
 
 export type { PlaceFn };
@@ -177,7 +181,7 @@ export function ButtonInspector({
   /** which segment of a split button the trigger tab is setting */
   const [seg, setSeg] = useState<string>("main");
   /** which icon slot the picker edits: the normal look or the "on" look */
-  const [picker, setPicker] = useState<"none" | "icon" | "toggle">("none");
+  const [picker, setPicker] = useState<"none" | "icon" | "toggle" | "open">("none");
   /** the canvas shows the "on" look while the on-row is being edited */
   const [shownOn, setShownOnState] = useState(false);
   const setShownOn = (on: boolean) => {
@@ -196,7 +200,11 @@ export function ButtonInspector({
   /* the canvas shows the menu while this tab is open, and the button again when it is not. The
    * callback is read through a ref: a parent that hands over a new one each render must not
    * take the menu down and put it back up every time. */
-  const menuShown = tab === "behavior" && (hasMenu(item) || (item.kind === "splitButton" && seg === SPLIT_MENU_SLOT));
+  /* a FAB or button with a menu shows it open on the canvas while its open look is being picked */
+  const menuOwner = hasMenu(item) || buttonMenu(item);
+  const [openShown, setOpenShown] = useState(false);
+  useEffect(() => setOpenShown(false), [item.id, tab]);
+  const menuShown = (tab === "behavior" && (menuOwner || (item.kind === "splitButton" && seg === SPLIT_MENU_SLOT))) || (openShown && menuOwner);
   const showMenu = useRef(onShowMenu);
   showMenu.current = onShowMenu;
   useEffect(() => {
@@ -212,7 +220,7 @@ export function ButtonInspector({
    * beside it -- the one that opens the menu -- is sent somewhere of its own */
   const split = item.kind === "splitButton";
   /* a FAB may be asked to open a menu: the entries are its, and each has its own destination */
-  const isMenu = hasMenu(item);
+  const isMenu = hasMenu(item) || ((item.kind === "button" || item.kind === "iconButton") && item.action?.to === MENU_TARGET);
   const isExtended = item.kind === "extendedFab";
   /* the parts with no words of their own: their text section is the icon alone */
   const iconOnly = isIcon || item.kind === "fab";
@@ -222,7 +230,8 @@ export function ButtonInspector({
 
   /** what a tap does: nothing, flip the button's own look, go back, or open one of the screens */
   const actionValue = isToggle ? "toggle" : (item.action?.to ?? "none");
-  const actionOptions: SelectOption[] = actionOptionsOf(item, frame, allFrames, lang);
+  const shows = useContext(ShowTargets);
+  const actionOptions: SelectOption[] = actionOptionsOf(item, frame, allFrames, lang, shows);
   const pickAction = (k: string) => {
     if (k === MENU_TARGET) {
       onChange({ toggle: undefined, ...menuPatch(item, true) });
@@ -313,7 +322,7 @@ export function ButtonInspector({
           <Section id="btn-text" icon={iconOnly ? "insert_emoticon" : "short_text"} title={t(iconOnly ? "icon" : "text", lang)} p={p} onToggle={(open) => { if (!open) setPicker("none"); }}>
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                {isToggle && <StateMark on={false} p={p} title={t("normalState", lang)} />}
+                {(isToggle || menuOwner) && <StateMark on={false} p={p} title={t("normalState", lang)} />}
                 {!iconOnly && (
                   <div style={{ flex: 1, minWidth: 0 }} onFocusCapture={() => setShownOn(false)}>
                     <Field value={item.label} onChange={(label) => onChange({ label })} placeholder={t("label", lang)} p={p} />
@@ -321,6 +330,7 @@ export function ButtonInspector({
                 )}
                 {iconBtn(item.icon, false, picker === "icon", t("icon", lang), () => {
                   setShownOn(false);
+                  setOpenShown(false);
                   setPicker(picker === "icon" ? "none" : "icon");
                 })}
                 {iconOnly && <span style={{ flex: 1 }} />}
@@ -343,24 +353,55 @@ export function ButtonInspector({
                 </div>
               )}
               {picker === "toggle" && <IconPicker value={onIcon} onChange={(icon) => setToggle({ icon })} onClose={() => setPicker("none")} palette={p} />}
+              {/* the icon worn while the menu is open: close on a FAB, the button's own icon otherwise,
+                  shown faintly until one is picked */}
+              {menuOwner && (
+                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <StateMark on p={p} title={t("menuOpenState", lang)} />
+                  {iconBtn(menuOpenIcon(item), item.openIcon === undefined, picker === "open", t("icon", lang), () => {
+                    setOpenShown(true);
+                    setPicker(picker === "open" ? "none" : "open");
+                  })}
+                  <span style={{ flex: 1 }} />
+                </div>
+              )}
+              {picker === "open" && <IconPicker value={menuOpenIcon(item)} onChange={(openIcon) => onChange({ openIcon })} onClose={() => setPicker("none")} palette={p} />}
             </div>
           </Section>
           <Section id="btn-style" icon="palette" title={t("style", lang)} p={p}>
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                {isToggle && <StateMark on={false} p={p} title={t("normalState", lang)} />}
+                {(isToggle || menuOwner) && <StateMark on={false} p={p} title={t("normalState", lang)} />}
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <StyleRun
                     kind={item.kind}
                     value={item.variant}
                     onChange={(variant) => {
                       setShownOn(false);
+                      setOpenShown(false);
                       onChange({ variant });
                     }}
                     p={p}
                   />
                 </div>
               </div>
+              {/* a FAB's look while its menu is open: the button that closes the menu */}
+              {menuOwner && (
+                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <StateMark on p={p} title={t("menuOpenState", lang)} />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <StyleRun
+                      kind={item.kind}
+                      value={item.openVariant ?? item.variant}
+                      onChange={(variant) => {
+                        setOpenShown(true);
+                        onChange({ openVariant: variant === item.variant ? undefined : variant });
+                      }}
+                      p={p}
+                    />
+                  </div>
+                </div>
+              )}
               {isToggle && (
                 <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                   <StateMark on p={p} title={t("onState", lang)} />
@@ -391,6 +432,7 @@ export function ButtonInspector({
               {!isIcon && !fab && !chip && !split && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                   <Slider icon="width" title={t("width", lang)} value={width} min={minW} max={frameW} step={step} onChange={(v) => onChange({ size: v })} p={p} />
+                  <PercentRow icon="width" title={t("widthPercent", lang)} value={width} of={frameW} min={minW} onChange={(size) => onChange({ size })} p={p} />
                   <WidthRun value={item.size} onChange={(size) => onChange({ size })} frameW={frameW} p={p} />
                 </div>
               )}
@@ -421,7 +463,26 @@ export function ButtonInspector({
                     label={t(isIcon || fab ? "size" : "height", lang)}
                   />
                 </div>
+              {/* round by default; pulled all the way up it is round again and follows its size */}
+              {(isIcon || item.kind === "button") && (
+                <Slider
+                  icon="rounded_corner"
+                  title={t("cornerRadius", lang)}
+                  value={Math.round(connectSpecOf(item)!.outer)}
+                  min={0}
+                  max={Math.round(height / 2)}
+                  step={1}
+                  onChange={(r) => onChange({ radiusTop: r >= Math.round(height / 2) ? undefined : r })}
+                  p={p}
+                />
+              )}
             </div>
+          </Section>
+          <Section id="btn-status" icon="traffic" title={t("status", lang)} p={p}>
+            <StateRows item={item} onChange={onChange} p={p} />
+          </Section>
+          <Section id="btn-effects" icon="layers" title={t("effects", lang)} p={p}>
+            <EffectRows item={item} onChange={onChange} p={p} />
           </Section>
           {onPlace && (
             <Section id="btn-align" icon="grid_on" title={t("align", lang)} p={p}>
@@ -485,7 +546,8 @@ export function ButtonInspector({
                 </>)}
               </>
             )}
-            {split && seg === "main" ? (
+            {/* a part brought up on this screen goes nowhere, so there is no map to draw */}
+            {shownPartOf(split && seg === "main" ? segAction : menuEditor ? item.actions?.[slot] : item.action) ? null : split && seg === "main" ? (
               segAction?.to === LINK_TARGET ? (
                 <LinkStage self={frame} selfRect={selfRect} action={segAction} onChange={setSegAction} p={p} />
               ) : (

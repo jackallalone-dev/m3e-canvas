@@ -238,6 +238,11 @@ input.m3-number {
     box-shadow 700ms ease,
     fill 700ms ease !important;
 }
+/* a sheet, a dialog or a menu a tap brings up in the preview: from the motion it starts with
+   (set on the element) to where it rests */
+@keyframes m3-overlay-in {
+  from { transform: var(--m3-in-t, none); opacity: var(--m3-in-o, 1); }
+}
 @keyframes m3e-fadein {
   from { opacity: 0; }
   to { opacity: 1; }

@@ -38,11 +38,15 @@ export function variantsOf(kind: Kind): { key: Variant; label: string }[] {
         { key: "elevated", label: t("elevated") },
         { key: "outlined", label: t("outlined") },
       ];
+    /* M3's two, then three more looks a field is often given */
     case "textField":
     case "select":
       return [
         { key: "outlined", label: t("outlined") },
         { key: "filled", label: t("filled") },
+        { key: "tonal", label: t("tonal") },
+        { key: "elevated", label: t("elevated") },
+        { key: "text", label: t("underlined") },
       ];
     case "searchBar":
       return [
@@ -150,6 +154,7 @@ export function FrameSizePicker({
     <Segmented<FramePreset>
       options={[
         { key: "phone", icon: "smartphone", label: compact ? undefined : t("phoneFrame", lang), title: t("phoneFrame", lang) },
+        { key: "landscape", icon: "stay_current_landscape", label: compact ? undefined : t("landscapeFrame", lang), title: t("landscapeFrame", lang) },
         { key: "desktop", icon: "desktop_windows", label: compact ? undefined : t("desktopFrame", lang), title: t("desktopFrame", lang) },
       ]}
       value={framePresetOf(frame)}
