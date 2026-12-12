@@ -27,3 +27,35 @@ describe("a new menu from a tap", () => {
     expect(newPartOf({ to: NEW_PART_PREFIX + "menu", transition: "none" })).toBe("menu");
   });
 });
+
+describe("badges on icons", () => {
+  it("offers the icons a badge can sit on, and names the badge in the prompt", async () => {
+    const { badgePlacesOf } = await import("./tokens");
+    const { buildPrompt } = await import("./prompt");
+    const bar = { ...makeItem("topAppBar"), icon3: "shopping_cart", badges: { icon3: "3" } };
+    expect(badgePlacesOf(bar).map((s) => s.key)).toContain("icon3");
+    /* every icon a part shows, a button's and a FAB's too, but not a card's picture or a switch */
+    expect(badgePlacesOf({ ...makeItem("button"), icon: "add" }).map((s) => s.key)).toEqual(["icon"]);
+    expect(badgePlacesOf({ ...makeItem("fab"), icon: "edit" }).map((s) => s.key)).toEqual(["icon"]);
+    expect(badgePlacesOf({ ...makeItem("card"), icon: "image" })).toEqual([]);
+    expect(badgePlacesOf({ ...makeItem("listItem"), icon: "person", icon2: "x", switch: true }).map((s) => s.key)).toEqual(["icon"]);
+    expect(badgePlacesOf({ ...makeItem("tabs"), tabs: [{ label: "A", icon: "home" }, { label: "B", icon: "" }] }).map((s) => s.key)).toEqual(["tab:0"]);
+    const doc = {
+      title: "Shop", brief: "", paletteKey: "purple", frame: "phone" as const, platform: "android" as const,
+      theme: (await import("./tokens")).DEFAULT_THEME,
+      frames: [{ id: "f", name: "Home", x: 0, y: 0 }],
+      groups: [{ id: "g", x: 0, y: 0, axis: "x" as const, items: [bar] }],
+    };
+    expect(buildPrompt(doc, {}, undefined, "en")).toContain('a badge reading "3" on the shopping_cart icon button on the right');
+  });
+});
+
+describe("a button's icon side", () => {
+  it("names an icon after the label in the prompt", async () => {
+    const { buildPrompt } = await import("./prompt");
+    const { DEFAULT_THEME } = await import("./tokens");
+    const btn = { ...makeItem("button"), label: "Next", icon: "arrow_forward", iconEnd: true };
+    const doc = { title: "A", brief: "", paletteKey: "purple", frame: "phone" as const, platform: "android" as const, theme: DEFAULT_THEME, frames: [{ id: "f", name: "Home", x: 0, y: 0 }], groups: [{ id: "g", x: 0, y: 0, axis: "x" as const, items: [btn] }] };
+    expect(buildPrompt(doc, {}, undefined, "en")).toContain("with a arrow_forward icon after the label");
+  });
+});

@@ -33,6 +33,8 @@ import {
   hasMenu,
   menuOpen,
   splitMenuRisesAt,
+  splitMenuEndsAt,
+  menuEnd,
   menuUp,
   opensMenu,
   dropsMenu,
@@ -87,6 +89,9 @@ import {
   setGlobalShape,
   setGlobalNav,
   OVERLAY_KINDS,
+  hiddenOnCanvas,
+  settleDropped,
+  parentsOf,
   newPartOf,
   CONTAINER_KINDS,
   descendantsOf,
@@ -2106,7 +2111,7 @@ export default function Editor({
       setGroups((prev) =>
         prev.some((g) => g.items.some((it) => it.id === item.id))
           ? prev
-          : [...prev, ng],
+          : settleDropped([...prev, ng], new Set([ng.id]), hiddenRef.current, widthsRef.current),
       );
       lightLands(item.id, d.offX, d.offY);
       setDrag(null);
@@ -2460,7 +2465,8 @@ export default function Editor({
         setSelectedIds([]);
       } else if (g?.kind === "group" && g.moved) {
         /* dropped, it comes to the front -- onto a sheet or a dialog drawn over it too */
-        setGroups((gs) => raiseDropped(gs, new Set([g.id]), widthsRef.current));
+        const moved = new Set([g.id, ...(g.kids ?? []).map((k) => k.id)]);
+        setGroups((gs) => raiseDropped(settleDropped(gs, moved, hiddenRef.current, widthsRef.current), new Set([g.id]), widthsRef.current));
       }
       if (g?.kind === "multi") {
         if (!g.moved) {
@@ -2487,7 +2493,7 @@ export default function Editor({
           return;
         }
         const from = g.from;
-        setGroups((gs) => raiseDropped(landMoved(gs, moving, from, framesRef.current, widthsRef.current), moving, widthsRef.current));
+        setGroups((gs) => raiseDropped(settleDropped(landMoved(gs, moving, from, framesRef.current, widthsRef.current), moving, hiddenRef.current, widthsRef.current), moving, widthsRef.current));
       }
     };
     /* Ctrl (or Cmd) pressed or released while the pointer is still: a selection being carried
@@ -3940,6 +3946,15 @@ export default function Editor({
     gapTimer.current = setTimeout(() => setGap(null), SETTLE_MS + 40);
   }, [setGap]);
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const liveHidden = useMemo(() => hiddenOnCanvas(groups, selectedSet, widths), [groups, selectedSet, widths]);
+  /* while parts are dragged, what was out of sight when the drag began stays so: a part carried
+     over a hidden sheet does not wake it, and is not put on it when let go */
+  const heldHidden = useRef<Set<string> | null>(null);
+  if (gesture?.kind !== "group" && gesture?.kind !== "multi" && !drag) heldHidden.current = null;
+  else heldHidden.current ??= liveHidden;
+  const hiddenParts = heldHidden.current ?? liveHidden;
+  const hiddenRef = useRef(hiddenParts);
+  hiddenRef.current = hiddenParts;
   const doc: Doc = useMemo(
     () => ({ groups, frames, paletteKey, frame, title, brief, promptEdit, promptOptions, platform: platform ?? undefined, customPalette: customPalette ?? undefined, dynamicColor, theme }),
     [groups, frames, paletteKey, frame, title, brief, promptEdit, promptOptions, platform, customPalette, dynamicColor, theme],
@@ -4064,8 +4079,12 @@ export default function Editor({
     return groups
       .filter((g) => frameOf.get(g.id) === selectedPartFrame.id)
       .flatMap((g) => g.items)
-      .filter((it) => OVERLAY_KINDS.includes(it.kind))
-      .map((it) => ({ id: it.id, label: `${KIND_TEXT[lang][it.kind]?.noun ?? KIND_SPEC[it.kind].label}${it.label.trim() ? ` "${it.label.trim()}"` : ""}`, icon: KIND_SPEC[it.kind].paletteIcon }));
+      .map((it) => ({ id: it.id, label: `${KIND_TEXT[lang][it.kind]?.noun ?? KIND_SPEC[it.kind].label}${it.label.trim() ? ` "${it.label.trim()}"` : ""}`, icon: KIND_SPEC[it.kind].paletteIcon, overlay: OVERLAY_KINDS.includes(it.kind) }))
+      /* parts that read the same -- two boxes with no words -- are told apart by number, in the order they were added */
+      .map((s, _, all) => {
+        const same = all.filter((o) => o.label === s.label);
+        return same.length > 1 ? { ...s, label: `${s.label} ${same.indexOf(s) + 1}` } : s;
+      });
   }, [groups, frameOf, selectedPartFrame, lang]);
 
   /** the screen whose layers the panel lists: the selection's, else the chosen one */
@@ -4111,6 +4130,15 @@ export default function Editor({
     const w = widthsRef.current;
     const g = gs.find((x) => x.id === id);
     if (!g || g.locked) return;
+    /* let out of a sheet or a dialog, it stays where it is, on the screen under it */
+    const parent = into ? undefined : parentsOf(gs, w).get(id);
+    const parentKind = parent ? gs.flatMap((x) => x.items).find((it) => it.id === parent)?.kind : undefined;
+    if (parentKind && OVERLAY_KINDS.includes(parentKind)) {
+      snapshot();
+      setGroups((prev) => prev.map((x) => (x.id === id ? { ...x, loose: true } : x)));
+      setSelectedIds(g.items.map((it) => it.id));
+      return;
+    }
     const f = frameOfGroup(g, framesRef.current, w);
     const off = nestOffset(gs, id, into, w, f ? f.y + frameLengthOf(f) : Infinity);
     if (!off) {
@@ -4119,7 +4147,12 @@ export default function Editor({
     }
     const moving = new Set([id, ...descendantsOf(gs, id, w)]);
     snapshot();
-    setGroups((prev) => prev.map((x) => (moving.has(x.id) ? { ...x, x: x.x + off.dx, y: x.y + off.dy } : x)));
+    setGroups((prev) => prev.map((x) => {
+      if (!moving.has(x.id)) return x;
+      const { loose: _, ...rest } = x;
+      /* put on a container on purpose, it is on it again */
+      return { ...(x.id === id ? rest : x), x: x.x + off.dx, y: x.y + off.dy };
+    }));
     setSelectedIds(g.items.map((it) => it.id));
   };
 
@@ -4166,8 +4199,11 @@ export default function Editor({
         ? (gesture.start ?? []).map((o) => o.id)
         : [],
   );
-  /* lifted first, then each group drawn on the container it is on */
-  const drawOrder = paintOrder(liftToTop(groups, carriedIds), widths);
+  /* each group drawn on the container it is on, overlays over the rest, then what is carried over all */
+  /* a part a tap shows and hides waits out of sight until it or what shows it is selected */
+  const drawOrder = liftToTop(paintOrder(groups, widths), carriedIds)
+    .map((g) => (g.items.some((it) => hiddenParts.has(it.id)) ? { ...g, items: g.items.filter((it) => !hiddenParts.has(it.id)) } : g))
+    .filter((g) => g.items.length > 0);
 
   const renderGroup = (g: Group, ox: number, oy: number) => {
     const modalRail = modalRailOf(g);
@@ -4259,15 +4295,18 @@ export default function Editor({
     /* a split button's menu drops below the button or rises above it, whichever its screen has
      * room for; a rising one hangs the run from its own bottom, so the button never moves */
     const menuPart = g.items.length === 1 && g.items[0].id === menuId && dropsMenu(g.items[0]) ? g.items[0] : null;
-    const rises = !!menuPart && splitMenuRisesAt(menuPart, g.y, frameOfGroup(g, framesRef.current, widths) ?? null);
+    const menuFrame = menuPart ? (frameOfGroup(g, framesRef.current, widths) ?? null) : null;
+    const rises = !!menuPart && splitMenuRisesAt(menuPart, g.y, menuFrame);
+    /* one on the right half of its screen hangs from its end edge, so the sheet grows back across the screen */
+    const ends = !!menuPart && splitMenuEndsAt(menuPart, g.x, sizeOf(menuPart, widths).w, menuFrame);
     /* The corner is held by the run's own translate rather than by the offset it is animated to.
      * Both halves of it -- the size in pixels and the box's own 100% -- are then settled by the
      * browser in the frame React hands them over in, so a size being dragged cannot leave the
      * drawn box a step behind the offset and make it shiver. */
     const hang = corner
       ? `calc(${corner.w}px - 100%) calc(${corner.h}px - 100%)`
-      : rises && menuPart
-        ? `0 calc(${sizeOf(menuPart, widths).h}px - 100%)`
+      : (rises || ends) && menuPart
+        ? `${ends ? `calc(${sizeOf(menuPart, widths).w}px - 100%)` : "0"} ${rises ? `calc(${sizeOf(menuPart, widths).h}px - 100%)` : "0"}`
         : undefined;
 
     return (
@@ -4342,7 +4381,7 @@ export default function Editor({
           return (
             <M3Node
               key={c.item.id}
-              item={menuPart && c.item.id === menuPart.id ? { ...onLook(c.item), [menuUp]: rises } : onLook(c.item)}
+              item={menuPart && c.item.id === menuPart.id ? { ...onLook(c.item), [menuUp]: rises, [menuEnd]: ends } : onLook(c.item)}
               palette={p}
               widths={widths}
               radii={radii}

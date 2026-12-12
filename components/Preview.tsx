@@ -41,6 +41,8 @@ import {
   connectSpecOf,
   menuRises,
   splitMenuRisesAt,
+  splitMenuEndsAt,
+  menuEnd,
   menuUp,
   opensMenu,
   splitMenuHeight,
@@ -49,6 +51,9 @@ import {
   buttonMenu,
   shownPartOf,
   shownParts,
+  swappedParts,
+  OVERLAY_KINDS,
+  stepCount,
   carriedBy,
   overlayMotion,
   paintOrder,
@@ -519,7 +524,8 @@ function Tappable({
     const inset = sizeOf(item, {}).h - topBarHeightOf(item);
     if (item.icon) slots.push({ key: "icon", style: { left: 4, top: inset + 8, width: 48, height: 48, borderRadius: 24 } });
     topBarTrailingOf(item).forEach((k, i) => {
-      if (item[k]) slots.push({ key: k, style: { right: 4 + i * 48, top: inset + 8, width: 48, height: 48, borderRadius: 24 } });
+      /* each icon is 48dp with the bar's 4dp gap between them (see M3Node's topAppBar row) */
+      if (item[k]) slots.push({ key: k, style: { right: 4 + i * 52, top: inset + 8, width: 48, height: 48, borderRadius: 24 } });
     });
   }
   if (onSlot && item.kind === "searchBar") {
@@ -574,7 +580,12 @@ function Tappable({
   if (onSlot && item.kind === "listItem") {
     const top = (sizeOf(item, {}).h - 40) / 2;
     if (item.icon && item.actions?.icon) slots.push({ key: "icon", style: { left: 16, top, width: 40, height: 40, borderRadius: 20 } });
-    if (item.icon2 && !item.switch && item.actions?.icon2) slots.push({ key: "icon2", style: { right: 6, top, width: 40, height: 40, borderRadius: 20 } });
+    if (item.icon2 && !item.switch && !item.stepper && item.actions?.icon2) slots.push({ key: "icon2", style: { right: 6, top, width: 40, height: 40, borderRadius: 20 } });
+    /* the stepper's − and + buttons, 16dp in from the end with the 32dp number between them */
+    if (item.stepper) {
+      slots.push({ key: "dec", style: { right: 88, top, width: 40, height: 40, borderRadius: 20 } });
+      slots.push({ key: "inc", style: { right: 16, top, width: 40, height: 40, borderRadius: 20 } });
+    }
   }
   if (onSlot && item.kind === "fabMenu") {
     /* the pills hug their text on the right; the hit area covers the right part of the row */
@@ -645,6 +656,8 @@ function Tappable({
             ? t(item.railExpanded ? "collapseNavigation" : "expandNavigation", lang)
             : tab >= 0
               ? item.tabs?.[tab]?.label || `${tab + 1}`
+              : s.key === "dec" || s.key === "inc"
+                ? t(s.key === "dec" ? "decrease" : "increase", lang)
               : s.key === "icon"
                 ? (item.icon ?? s.key)
                 : s.key === "icon2" || s.key === "icon3" || s.key === "icon4"
@@ -809,7 +822,9 @@ function Screen({
   const targets = useMemo(() => shownParts(groups.flatMap((g) => g.items)), [groups]);
   const [closed, setClosed] = useState<Set<string>>(() => new Set(targets));
   /* what is laid on a part a tap brings up goes with it: hidden while it is, up with it */
-  const carried = useMemo(() => carriedBy(groups, targets, widths), [groups, targets, widths]);
+  /* a part swapped out for one brought up -- the list a grid replaces -- takes what lies on it along too */
+  const swapped = useMemo(() => swappedParts(groups.flatMap((g) => g.items)), [groups]);
+  const carried = useMemo(() => carriedBy(groups, new Set([...targets, ...swapped]), widths), [groups, targets, swapped, widths]);
   const bodyScrollTop = useRef(0);
   const pointerScroll = useRef(false);
   const [railStates, setRailStates] = useState<Record<string, boolean>>({});
@@ -865,6 +880,17 @@ function Screen({
   const run = (a: Action) => {
     const id = shownPartOf(a);
     if (!id) return onAction(a);
+    /* two views swapping places change over at once, so they are never on screen together */
+    if (a.hide) {
+      const up = closed.has(id);
+      setClosed((s) => {
+        const next = new Set(s);
+        next[up ? "delete" : "add"](id);
+        next[up ? "add" : "delete"](a.hide!);
+        return next;
+      });
+      return;
+    }
     if (!closed.has(id)) return closePart(id);
     setClosed((s) => {
       const next = new Set(s);
@@ -875,7 +901,7 @@ function Screen({
   const partOf = (id: string) => groups.flatMap((g) => g.items).find((it) => it.id === id);
   /* the parts brought up and standing open: a tap anywhere else sends them away, over a scrim
    * where one of them is modal */
-  const raisedIds = [...targets].filter((id) => !closed.has(id));
+  const raisedIds = [...targets].filter((id) => !closed.has(id) && OVERLAY_KINDS.some((k) => k === partOf(id)?.kind));
   const modalUp = raisedIds.some((id) => ["dialog", "bottomSheet", "sideSheet", "datePicker", "timePicker"].includes(partOf(id)?.kind ?? ""));
   /* a navigation bar that hides on scroll takes what floats over it at the foot along: a FAB
    * above it moves down by the bar's height and comes back up with it, so it keeps its place
@@ -1052,6 +1078,10 @@ function Screen({
            stays where the author put it and the sheet grows into the room above */
         const rising = g.items.length === 1 && dropsMenu(g.items[0]) && flipped.has(g.items[0].id) && splitMenuRisesAt(g.items[0], g.y, frame);
         const riseH = rising ? sizeOf({ ...g.items[0], [fabOpen]: undefined }, widths).h : 0;
+        /* one on the right half of the screen hangs from its own end edge instead, so a sheet wider
+           than the button grows back across the screen rather than off its edge */
+        const closedW = g.items.length === 1 ? sizeOf({ ...g.items[0], [fabOpen]: undefined }, widths).w : 0;
+        const ending = g.items.length === 1 && dropsMenu(g.items[0]) && flipped.has(g.items[0].id) && splitMenuEndsAt(g.items[0], g.x, closedW, frame);
         // A hidden bar leaves its layout slot behind. Let input reach the body through
         // that slot and the group's empty space; visible siblings opt back in below.
         const passThrough = scrolls && navHidden && g.items.some((it) => (it.kind === "bottomNav" || it.kind === "topAppBar") && it.hideOnScroll);
@@ -1072,9 +1102,9 @@ function Screen({
               ? { position: "absolute", left: g.x - frame.x, top: g.y - frame.y - lift(g), ...follow, pointerEvents: passThrough ? "none" : undefined, zIndex: g.items.some((it) => raisedIds.includes(it.id)) ? 7 : g.items.some((it) => modalIds.has(it.id)) ? 4 : g.items.some((it) => it.id === menuId) ? 2 : undefined, ...withHolder }
               : {
                   position: "absolute",
-                  left: g.x - frame.x + (fabCorner?.w ?? 0),
+                  left: g.x - frame.x + (fabCorner?.w ?? (ending ? closedW : 0)),
                   top: g.y - frame.y - lift(g) + (fabCorner?.h ?? riseH),
-                  translate: fabCorner ? "-100% -100%" : rising ? "0 -100%" : undefined,
+                  translate: fabCorner ? "-100% -100%" : ending || rising ? `${ending ? "-100%" : "0"} ${rising ? "-100%" : "0"}` : undefined,
                   zIndex: g.items.some((it) => raisedIds.includes(it.id)) ? 7 : g.items.some((it) => modalIds.has(it.id)) ? 4 : fabCorner ? 3 : g.items.some((it) => it.id === menuId || (dropsMenu(it) && flipped.has(it.id))) ? 2 : undefined,
                   display: "flex",
                   flexDirection: g.axis === "x" ? "row" : "column",
@@ -1112,10 +1142,12 @@ function Screen({
             if (closed.has(it.id)) return null;
             let shown = flipped.has(it.id) ? flippedLook(it) : it;
             /* the menu drops below the button, or rises above it where the screen runs out */
-            if (dropsMenu(shown) && flipped.has(it.id)) shown = { ...shown, [menuUp]: splitMenuRisesAt(it, g.y, frame) };
+            if (dropsMenu(shown) && flipped.has(it.id)) shown = { ...shown, [menuUp]: splitMenuRisesAt(it, g.y, frame), [menuEnd]: ending };
             if (it.kind === "navRail" && pins.has(g.id) && (shown.size2 ?? 0) > viewH) shown = { ...shown, size2: viewH };
             if (it.kind === "slider" && values[it.id] !== undefined) shown = { ...shown, value: values[it.id] };
             if (it.kind === "select" && values[it.id] !== undefined) shown = { ...shown, selected: values[it.id] };
+            const stepper = it.kind === "listItem" && !!it.stepper;
+            if (stepper && values[it.id] !== undefined) shown = { ...shown, count: values[it.id] };
             shown = liveLook(shown, times[it.id]);
             const navKind = it.kind === "bottomNav" || it.kind === "navRail" || it.kind === "tabs";
             /* bars with the same destinations are one bar to the visitor: the choice follows them across screens */
@@ -1153,8 +1185,13 @@ function Screen({
                 railAnimating={railMotion?.items.has(it.id)}
                 onTap={tap}
                 onSlot={
-                  slotActions || navKind || dropsMenu(it) || targets.has(it.id)
+                  slotActions || navKind || dropsMenu(it) || targets.has(it.id) || stepper
                     ? (slot, animate) => {
+                        /* the stepper counts in place, and the row's own tap is not run */
+                        if (stepper && (slot === "dec" || slot === "inc")) {
+                          onValue(it.id, stepCount(values[it.id] ?? it.count ?? 1, slot === "inc" ? 1 : -1));
+                          return;
+                        }
                         /* a menu brought up by a tap goes away once one of its entries is chosen */
                         if (targets.has(it.id) && slot.startsWith("tab:")) closePart(it.id);
                         /* the half with the words does what the button itself does, and a menu

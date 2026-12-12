@@ -294,6 +294,14 @@ export const UI = {
   handle: { ja: "ハンドル", en: "Handle", zh: "拖动条" },
   switchOff: { ja: "スイッチ（オフ）", en: "Switch, off", zh: "开关（关）" },
   switchOn: { ja: "スイッチ（オン）", en: "Switch, on", zh: "开关（开）" },
+  stepper: { ja: "数量ステッパー（− 数 +）", en: "Stepper (− count +)", zh: "数量步进器（− 数 +）" },
+  quantity: { ja: "数量", en: "Count", zh: "数量" },
+  badgeDot: { ja: "点", en: "Dot", zh: "圆点" },
+  swapWith: { ja: "表示中に隠す部品", en: "Hide while shown", zh: "显示时隐藏的组件" },
+  flipWhileShown: { ja: "表示中は見た目を切り替える", en: "Change look while shown", zh: "显示时切换外观" },
+  badgeOn: { ja: "バッジを付けるアイコン", en: "Icon with the badge", zh: "加徽标的图标" },
+  decrease: { ja: "減らす", en: "Decrease", zh: "减少" },
+  increase: { ja: "増やす", en: "Increase", zh: "增加" },
   on: { ja: "オン", en: "On", zh: "开" },
   container: { ja: "コンテナ", en: "Container", zh: "容器" },
   wavy: { ja: "波形", en: "Wavy", zh: "波浪形" },
@@ -324,6 +332,7 @@ export const UI = {
   cornersAll: { ja: "すべての角", en: "All corners", zh: "所有角" },
   menuOpenState: { ja: "メニューを開いたとき", en: "Menu open", zh: "菜单展开时" },
   showPart: { ja: "この画面で開く", en: "Open on this screen", zh: "在此屏幕打开" },
+  toggleShown: { ja: "表示／非表示", en: "Show / hide", zh: "显示／隐藏" },
   wholeRow: { ja: "行全体", en: "Whole row", zh: "整行" },
   systemBars: { ja: "システムバー", en: "System bars", zh: "系统栏" },
   showSystemBars: { ja: "ステータスバーとナビゲーションを表示", en: "Show status bar and navigation", zh: "显示状态栏和导航" },
@@ -604,7 +613,7 @@ export type UIKey = keyof typeof UI;
 
 /** exported for the parity tests only; read strings through t() */
 export const KO: Record<UIKey, string> = {
-  frameSize: "화면 크기", phoneFrame: "휴대전화", desktopFrame: "데스크톱", columnWidth: "휴대전화 한 화면 너비", cornerLeft: "왼쪽 모서리", cornerRight: "오른쪽 모서리", cornersEach: "모서리별로 지정", cornersAll: "모든 모서리", menuOpenState: "메뉴가 열렸을 때", showPart: "이 화면에서 열기", wholeRow: "행 전체", systemBars: "시스템 표시줄", showSystemBars: "상태 표시줄과 탐색 표시", navGesture: "제스처", navButtons: "버튼 3개", cornerTl: "왼쪽 위", cornerTr: "오른쪽 위", cornerBl: "왼쪽 아래", cornerBr: "오른쪽 아래",
+  frameSize: "화면 크기", phoneFrame: "휴대전화", desktopFrame: "데스크톱", columnWidth: "휴대전화 한 화면 너비", cornerLeft: "왼쪽 모서리", cornerRight: "오른쪽 모서리", cornersEach: "모서리별로 지정", cornersAll: "모든 모서리", menuOpenState: "메뉴가 열렸을 때", showPart: "이 화면에서 열기", toggleShown: "표시/숨기기", wholeRow: "행 전체", systemBars: "시스템 표시줄", showSystemBars: "상태 표시줄과 탐색 표시", navGesture: "제스처", navButtons: "버튼 3개", cornerTl: "왼쪽 위", cornerTr: "오른쪽 위", cornerBl: "왼쪽 아래", cornerBr: "오른쪽 아래",
   filled: "채움", tonal: "색조", elevated: "그림자", outlined: "윤곽선", underlined: "밑줄", standard: "표준", vibrant: "선명함",
   styleSurface: "표준", stylePrimary: "기본색", styleSecondary: "보조색",
   fullscreen: "전체 화면으로 편집", exitFullscreen: "전체 화면 닫기", outline: "구성", screenLook: "화면 색상", scrolling: "스크롤", screenLength: "화면 길이",
@@ -713,7 +722,7 @@ export const KO: Record<UIKey, string> = {
   duplicate: "복제", more: "더보기", delete: "삭제", deleteSelection: "선택 항목 삭제",
   text: "텍스트", label: "레이블", bold: "굵게", action: "동작", supporting: "보조 텍스트", tabs: "항목", changeIcon: "아이콘 변경",
   options: "옵션", addOption: "옵션 추가", removeOption: "이 옵션 삭제", addTab: "탭 추가", selectedOption: "초깃값", image: "이미지", pickImage: "이미지 선택", removeImage: "이미지 제거", imageUrl: "이미지 URL", imageFailed: "이 이미지를 읽을 수 없습니다", imageTop: "위쪽", imageBottom: "아래쪽", imageLeading: "앞쪽", imageTrailing: "뒤쪽", imageBehind: "배경", cardLayout: "레이아웃", noImageLayout: "이미지 없음", textPosition: "텍스트 위치", textTop: "위", textMiddle: "가운데", textBottom: "아래", textStart: "왼쪽", textCenter: "가운데", textEnd: "오른쪽", imageSize: "이미지 크기", textColor: "텍스트 색상", autoWidth: "자동", icon: "아이콘", noIcon: "아이콘 없음", searchIcons: "아이콘 검색",
-  style: "스타일", state: "상태", selected: "선택됨", handle: "핸들", switchOff: "스위치(꺼짐)", switchOn: "스위치(켜짐)", on: "켜짐", container: "컨테이너", wavy: "물결 모양", determinate: "확정형",
+  style: "스타일", state: "상태", selected: "선택됨", handle: "핸들", switchOff: "스위치(꺼짐)", switchOn: "스위치(켜짐)", stepper: "수량 스테퍼(− 수 +)", quantity: "수량", badgeDot: "점", swapWith: "표시 중 숨길 부품", flipWhileShown: "표시 중 모양 바꾸기", badgeOn: "배지를 달 아이콘", decrease: "줄이기", increase: "늘리기", on: "켜짐", container: "컨테이너", wavy: "물결 모양", determinate: "확정형",
   railState: "레일 표시", railCollapsed: "접힘", railExpanded: "펼침",
  
  

@@ -68,6 +68,9 @@ import {
   buttonMenu,
   menuOpenIcon,
   shownPartOf,
+  OVERLAY_KINDS,
+  badgePlacesOf,
+  STEPPER_MAX,
   CarouselLayout,
   DateLayout,
   TimeLayout,
@@ -408,7 +411,7 @@ function itemJa(it: Item): string {
   const noun = KIND_TEXT.ja[it.kind]?.noun ?? it.kind;
   switch (it.kind) {
     case "button":
-      return `${hasText(it.label) ? q(it.label) : "ラベルなし"}の${v}ボタン${it.icon ? `（${it.icon} アイコン付き）` : ""}${buttonSize(it, "ja")}`;
+      return `${hasText(it.label) ? q(it.label) : "ラベルなし"}の${v}ボタン${it.icon ? `（${it.icon} アイコン付き${it.iconEnd ? "、ラベルの後ろ" : ""}）` : ""}${buttonSize(it, "ja")}`;
     case "carousel":
       return `${CAROUSEL_TEXT.ja[carouselLayoutOf(it)]}レイアウトのカルーセル（カード ${carouselCountOf(it)} 枚、高さ ${it.size2 ?? 180}dp、各カードは角丸 16dp、横スクロール${carouselCardsText(it, "ja")}）`;
     case "datePicker":
@@ -440,7 +443,7 @@ function itemJa(it: Item): string {
       return `${style}カード${it.size2 ? `（高さ ${it.size2}dp）` : ""}${cardLook(it, "ja")}。${cardImage(it, "ja")}見出し${q(it.label)}${hasText(it.supporting) ? `、本文${q(it.supporting!)}` : ""}${cardText(it, "ja")}`;
     }
     case "listItem":
-      return `${q(it.label)}${hasText(it.supporting) ? `（サブテキスト${q(it.supporting!)}）` : ""}${it.icon ? `、先頭に ${it.icon} アイコン${it.iconFill === "none" ? "（背景なし）" : it.iconFill ? `（背景 ${it.iconFill}）` : ""}` : ""}${it.switch ? `、末尾にスイッチ（初期状態${it.checked ? "オン" : "オフ"}）` : it.icon2 ? `、末尾に ${it.icon2}` : ""}${it.fill && it.fill !== "surfaceContainerLow" ? `、背景は ${it.fill}` : ""}`;
+      return `${q(it.label)}${hasText(it.supporting) ? `（サブテキスト${q(it.supporting!)}）` : ""}${it.icon ? `、先頭に ${it.icon} アイコン${it.iconFill === "none" ? "（背景なし）" : it.iconFill ? `（背景 ${it.iconFill}）` : ""}` : ""}${it.stepper ? `、末尾に数量ステッパー（− ボタン、数 ${it.count ?? 1}、+ ボタン。タップで 0〜${STEPPER_MAX} を増減）` : it.switch ? `、末尾にスイッチ（初期状態${it.checked ? "オン" : "オフ"}）` : it.icon2 ? `、末尾に ${it.icon2}` : ""}${it.fill && it.fill !== "surfaceContainerLow" ? `、背景は ${it.fill}` : ""}`;
     case "dialog":
       return `見出し${q(it.label)}${hasText(it.supporting) ? `、本文${q(it.supporting!)}` : ""}${it.icon ? `、${it.icon} アイコン付き` : ""}のダイアログ（キャンセル／OK のテキストボタン）`;
     case "snackbar":
@@ -517,7 +520,7 @@ function itemEn(it: Item): string {
   const noun = KIND_TEXT.en[it.kind]?.noun ?? it.kind;
   switch (it.kind) {
     case "button":
-      return `a ${v} button ${hasText(it.label) ? q(it.label) : "with no label"}${it.icon ? ` with a ${it.icon} icon` : ""}${buttonSize(it, "en")}`;
+      return `a ${v} button ${hasText(it.label) ? q(it.label) : "with no label"}${it.icon ? ` with a ${it.icon} icon${it.iconEnd ? " after the label" : ""}` : ""}${buttonSize(it, "en")}`;
     case "carousel":
       return `a ${CAROUSEL_TEXT.en[carouselLayoutOf(it)]} carousel of ${carouselCountOf(it)} cards (${it.size2 ?? 180}dp tall, each card with 16dp corners, scrolling sideways${carouselCardsText(it, "en")})`;
     case "datePicker":
@@ -549,7 +552,7 @@ function itemEn(it: Item): string {
       return `${style} card${it.size2 ? ` (${it.size2}dp tall)` : ""}${cardLook(it, "en")} ${cardImage(it, "en") || "with "}the headline ${q(it.label)}${hasText(it.supporting) ? ` and the body ${q(it.supporting!)}` : ""}${cardText(it, "en")}`;
     }
     case "listItem":
-      return `${q(it.label)}${hasText(it.supporting) ? ` with supporting text ${q(it.supporting!)}` : ""}${it.icon ? `, a leading ${it.icon} icon${it.iconFill === "none" ? " (no background circle)" : it.iconFill ? ` (on a ${it.iconFill} circle)` : ""}` : ""}${it.switch ? `, a trailing switch (initially ${it.checked ? "on" : "off"})` : it.icon2 ? `, a trailing ${it.icon2} icon` : ""}${it.fill && it.fill !== "surfaceContainerLow" ? `, on a ${it.fill} background` : ""}`;
+      return `${q(it.label)}${hasText(it.supporting) ? ` with supporting text ${q(it.supporting!)}` : ""}${it.icon ? `, a leading ${it.icon} icon${it.iconFill === "none" ? " (no background circle)" : it.iconFill ? ` (on a ${it.iconFill} circle)` : ""}` : ""}${it.stepper ? `, a trailing quantity stepper (a − button, the count ${it.count ?? 1}, a + button; taps count between 0 and ${STEPPER_MAX})` : it.switch ? `, a trailing switch (initially ${it.checked ? "on" : "off"})` : it.icon2 ? `, a trailing ${it.icon2} icon` : ""}${it.fill && it.fill !== "surfaceContainerLow" ? `, on a ${it.fill} background` : ""}`;
     case "dialog":
       return `a dialog headed ${q(it.label)}${hasText(it.supporting) ? ` with the body ${q(it.supporting!)}` : ""}${it.icon ? ` and a ${it.icon} icon` : ""}, with Cancel and OK text buttons`;
     case "snackbar":
@@ -626,7 +629,7 @@ function itemZh(it: Item): string {
   const noun = KIND_TEXT.zh[it.kind]?.noun ?? it.kind;
   switch (it.kind) {
     case "button":
-      return `${hasText(it.label) ? q(it.label) : "无标签"}的${v}按钮${it.icon ? `（带 ${it.icon} 图标）` : ""}${buttonSize(it, "zh")}`;
+      return `${hasText(it.label) ? q(it.label) : "无标签"}的${v}按钮${it.icon ? `（带 ${it.icon} 图标${it.iconEnd ? "，位于文字后" : ""}）` : ""}${buttonSize(it, "zh")}`;
     case "carousel":
       return `${CAROUSEL_TEXT.zh[carouselLayoutOf(it)]}布局的轮播（${carouselCountOf(it)} 张卡片，高 ${it.size2 ?? 180}dp，每张卡片圆角 16dp，横向滚动${carouselCardsText(it, "zh")}）`;
     case "datePicker":
@@ -658,7 +661,7 @@ function itemZh(it: Item): string {
       return `${style}卡片${it.size2 ? `（高 ${it.size2}dp）` : ""}${cardLook(it, "zh")}。${cardImage(it, "zh")}标题${q(it.label)}${hasText(it.supporting) ? `，正文${q(it.supporting!)}` : ""}${cardText(it, "zh")}`;
     }
     case "listItem":
-      return `${q(it.label)}${hasText(it.supporting) ? `（辅助文本${q(it.supporting!)}）` : ""}${it.icon ? `，左侧显示 ${it.icon} 图标${it.iconFill === "none" ? "（无背景）" : it.iconFill ? `（背景 ${it.iconFill}）` : ""}` : ""}${it.switch ? `，显示列表项开关（初始${it.checked ? "开启" : "关闭"}）` : it.icon2 ? `，右侧显示 ${it.icon2} 图标` : ""}${it.fill && it.fill !== "surfaceContainerLow" ? `，背景为 ${it.fill}` : ""}`;
+      return `${q(it.label)}${hasText(it.supporting) ? `（辅助文本${q(it.supporting!)}）` : ""}${it.icon ? `，左侧显示 ${it.icon} 图标${it.iconFill === "none" ? "（无背景）" : it.iconFill ? `（背景 ${it.iconFill}）` : ""}` : ""}${it.stepper ? `，右侧显示数量步进器（− 按钮、数量 ${it.count ?? 1}、+ 按钮，点击在 0 到 ${STEPPER_MAX} 之间增减）` : it.switch ? `，显示列表项开关（初始${it.checked ? "开启" : "关闭"}）` : it.icon2 ? `，右侧显示 ${it.icon2} 图标` : ""}${it.fill && it.fill !== "surfaceContainerLow" ? `，背景为 ${it.fill}` : ""}`;
     case "dialog":
       return `标题${q(it.label)}${hasText(it.supporting) ? `、正文${q(it.supporting!)}` : ""}${it.icon ? `、带 ${it.icon} 图标` : ""}的对话框（取消／确定文字按钮）`;
     case "snackbar":
@@ -734,7 +737,7 @@ function itemKo(it: Item): string {
   const v = VARIANT_TEXT.ko[it.variant];
   const noun = KIND_TEXT.ko[it.kind]?.noun ?? it.kind;
   switch (it.kind) {
-    case "button": return `${hasText(it.label) ? q(it.label) : "레이블 없는"} ${v} 버튼${it.icon ? `(${it.icon} 아이콘 포함)` : ""}${buttonSize(it, "ko")}`;
+    case "button": return `${hasText(it.label) ? q(it.label) : "레이블 없는"} ${v} 버튼${it.icon ? `(${it.icon} 아이콘 포함${it.iconEnd ? ", 레이블 뒤" : ""})` : ""}${buttonSize(it, "ko")}`;
     case "carousel": return `${CAROUSEL_TEXT.ko[carouselLayoutOf(it)]} 레이아웃 캐러셀(카드 ${carouselCountOf(it)}장, 높이 ${it.size2 ?? 180}dp, 카드마다 모서리 16dp, 가로 스크롤${carouselCardsText(it, "ko")})`;
     case "datePicker": return `${DATE_TEXT.ko[dateLayoutOf(it)]} 형태의 날짜 선택기(오늘 날짜 선택됨${dateLayoutOf(it) === "input" ? "" : ", 월 그리드와 취소 / 확인"})`;
     case "timePicker": return timePickerText(it, "ko");
@@ -756,7 +759,7 @@ function itemKo(it: Item): string {
       const style = it.variant === "elevated" ? "돌출" : it.variant === "outlined" ? "윤곽선" : "채움";
       return `${style} 카드${it.size2 ? `(높이 ${it.size2}dp)` : ""}${cardLook(it, "ko")}. ${cardImage(it, "ko")}제목 ${q(it.label)}${hasText(it.supporting) ? `, 본문 ${q(it.supporting!)}` : ""}${cardText(it, "ko")}`;
     }
-    case "listItem": return `${q(it.label)}${hasText(it.supporting) ? `(보조 텍스트 ${q(it.supporting!)})` : ""}${it.icon ? `, 앞쪽 ${it.icon} 아이콘${it.iconFill === "none" ? "(배경 없음)" : it.iconFill ? `(배경 ${it.iconFill})` : ""}` : ""}${it.switch ? `, 끝에 스위치(초기 상태 ${it.checked ? "켜짐" : "꺼짐"})` : it.icon2 ? `, 뒤쪽 ${it.icon2}` : ""}${it.fill && it.fill !== "surfaceContainerLow" ? `, 배경 ${it.fill}` : ""}`;
+    case "listItem": return `${q(it.label)}${hasText(it.supporting) ? `(보조 텍스트 ${q(it.supporting!)})` : ""}${it.icon ? `, 앞쪽 ${it.icon} 아이콘${it.iconFill === "none" ? "(배경 없음)" : it.iconFill ? `(배경 ${it.iconFill})` : ""}` : ""}${it.stepper ? `, 끝에 수량 스테퍼(− 버튼, 수량 ${it.count ?? 1}, + 버튼. 탭하면 0~${STEPPER_MAX} 사이에서 증감)` : it.switch ? `, 끝에 스위치(초기 상태 ${it.checked ? "켜짐" : "꺼짐"})` : it.icon2 ? `, 뒤쪽 ${it.icon2}` : ""}${it.fill && it.fill !== "surfaceContainerLow" ? `, 배경 ${it.fill}` : ""}`;
     case "dialog": return `제목 ${q(it.label)}${hasText(it.supporting) ? `, 본문 ${q(it.supporting!)}` : ""}${it.icon ? `, ${it.icon} 아이콘 포함` : ""} 대화상자(취소/확인 텍스트 버튼)`;
     case "snackbar": return `${q(it.label)} 스낵바${hasText(it.supporting) ? `(${q(it.supporting!)} 동작 포함)` : ""}`;
     case "textField": return `레이블이 ${q(it.label)}인 ${FIELD_STYLE.ko[it.variant]} 텍스트 입력란${it.icon ? `(앞쪽 ${it.icon} 아이콘)` : ""}${it.icon2 && !it.status ? `(뒤쪽 ${it.icon2} 아이콘)` : ""}${hasText(it.text) ? `. 초기 값은 ${q(it.text!)}` : ""}${hasText(it.supporting) ? `. 보조 텍스트는 ${q(it.supporting!)}` : ""}`;
@@ -893,6 +896,14 @@ function stateNote(it: Item, lang: Lang): string {
 /** the effects the author put on a part over its kind's own look: elevation, opacity, a border */
 function effectNote(it: Item, lang: Lang): string {
   const parts: string[] = [];
+  if (it.fill && (it.kind === "topAppBar" || it.kind === "bottomNav" || it.kind === "navRail" || it.kind === "tabs")) parts.push(lang === "ja" || lang === "zh" ? `背景 ${it.fill}` : lang === "ko" ? `배경 ${it.fill}` : `on ${it.fill}`);
+  for (const [slot, text] of Object.entries(it.badges ?? {})) {
+    const q = quote(lang);
+    const what = text.trim() ? (lang === "ja" ? `${q(text.trim())}のバッジ` : lang === "zh" ? `显示${q(text.trim())}的徽标` : lang === "ko" ? `${q(text.trim())} 배지` : `a badge reading ${q(text.trim())}`) : lang === "ja" ? "点のバッジ" : lang === "zh" ? "圆点徽标" : lang === "ko" ? "점 배지" : "a dot badge";
+    /* a part with one icon needs no place named for its badge */
+    if (badgePlacesOf(it).length <= 1) parts.push(what);
+    else parts.push(lang === "ja" ? `${slotName(it, slot, lang)}に${what}` : lang === "zh" ? `${slotName(it, slot, lang)}上有${what}` : lang === "ko" ? `${slotName(it, slot, lang)}에 ${what}` : `${what} on ${slotName(it, slot, lang)}`);
+  }
   if (it.elevation !== undefined) parts.push(lang === "ja" ? `エレベーション Level ${it.elevation}` : lang === "zh" ? `高度 Level ${it.elevation}` : lang === "ko" ? `엘리베이션 Level ${it.elevation}` : `elevation level ${it.elevation}`);
   if (it.opacity !== undefined) parts.push(lang === "ja" ? `不透明度 ${it.opacity}%` : lang === "zh" ? `不透明度 ${it.opacity}%` : lang === "ko" ? `불투명도 ${it.opacity}%` : `${it.opacity}% opacity`);
   if (it.borderWidth !== undefined) {
@@ -990,8 +1001,27 @@ function actionText(a: Action, frames: Frame[], lang: Lang): string | null {
   if (shown) {
     const it = promptParts.get(shown);
     if (!it) return null;
-    const noun = KIND_TEXT[lang][it.kind]?.noun ?? it.kind;
-    const name = hasText(it.label) ? (lang === "en" ? `the ${q(it.label)} ${noun}` : `${q(it.label)}${lang === "ko" ? " " : ""}${noun}`) : lang === "en" ? `the ${noun}` : noun;
+    const nameOf = (part: Item) => {
+      const noun = KIND_TEXT[lang][part.kind]?.noun ?? part.kind;
+      return hasText(part.label) ? (lang === "en" ? `the ${q(part.label)} ${noun}` : `${q(part.label)}${lang === "ko" ? " " : ""}${noun}`) : lang === "en" ? `the ${noun}` : noun;
+    };
+    const name = nameOf(it);
+    /* two parts swapping places, a list and a grid: one shows while the other is away */
+    const away = a.hide ? promptParts.get(a.hide) : undefined;
+    if (away) {
+      const other = nameOf(away);
+      if (lang === "ja") return `${other}を隠して${name}を表示し、もう一度タップで元に戻す（最初は${other}を表示）`;
+      if (lang === "zh") return `隐藏${other}并显示${name}，再次点击恢复（初始显示${other}）`;
+      if (lang === "ko") return `${other}을 숨기고 ${name}을 표시하며, 다시 탭하면 되돌린다(처음에는 ${other} 표시)`;
+      return `shows ${name} in place of ${other}, and switches back on the next tap (${other} is shown at first)`;
+    }
+    /* a part that is not an overlay just appears and disappears in place, tap after tap */
+    if (!OVERLAY_KINDS.includes(it.kind)) {
+      if (lang === "ja") return `この画面の${name}の表示／非表示を切り替える（最初は表示しない）`;
+      if (lang === "zh") return `切换此屏幕上${name}的显示与隐藏（初始不显示）`;
+      if (lang === "ko") return `이 화면의 ${name}을 보이거나 숨긴다(처음에는 표시하지 않음)`;
+      return `shows or hides ${name} on this screen, tap after tap (hidden at first)`;
+    }
     if (lang === "ja") return `この画面の${name}を開く（それまでは表示しない。外側をタップすると閉じる）`;
     if (lang === "zh") return `打开此屏幕上的${name}（在此之前不显示，点击外部即关闭）`;
     if (lang === "ko") return `이 화면의 ${name}을 연다(그전에는 표시하지 않으며 바깥을 탭하면 닫힌다)`;

@@ -89,3 +89,14 @@ describe("a FAB's look while its menu is open", () => {
     expect({ ...fab, ...menuPatch(fab, false) }.openVariant).toBeUndefined();
   });
 });
+
+describe("a split button's menu near the screen's end", () => {
+  it("hangs from the button's end edge on the right half of the screen", async () => {
+    const { splitMenuEndsAt, makeItem } = await import("./tokens");
+    const split = makeItem("splitButton");
+    const frame = { id: "f", name: "Home", x: 0, y: 0 };
+    expect(splitMenuEndsAt(split, 300, 100, frame)).toBe(true);
+    expect(splitMenuEndsAt(split, 16, 100, frame)).toBe(false);
+    expect(splitMenuEndsAt(split, 300, 100, null)).toBe(false);
+  });
+});

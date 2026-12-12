@@ -52,6 +52,7 @@ function checkItem(item: unknown, path: string, out: Problem[]) {
   if (item.borderWidth !== undefined && !isBorderWidth(item.borderWidth)) bad("borderWidth", "borderWidth must be a whole number from 0 to 8");
   if (item.borderColor !== undefined && !isBorderToken(item.borderColor)) bad("borderColor", `borderColor must be one of ${BORDER_TOKENS.join(", ")}`);
   if (item.trackThickness !== undefined && !isTrackThickness(item.trackThickness)) bad("trackThickness", "trackThickness must be a whole number from 2 to 16");
+  if (item.badges !== undefined && !(isRecord(item.badges) && Object.values(item.badges).every((v) => typeof v === "string"))) bad("badges", `badges must map an icon's place ("icon", "icon2", "tab:0"...) to the badge text, "" for a dot`);
   if (item.imagePos !== undefined && !isCardImagePos(item.imagePos)) bad("imagePos", "imagePos is not a known image position");
   if (item.textWidth !== undefined && !(Number.isFinite(item.textWidth) && (item.textWidth as number) > 0)) bad("textWidth", "textWidth must be a number above 0");
   if (item.imageSize !== undefined && !(Number.isFinite(item.imageSize) && (item.imageSize as number) > 0)) bad("imageSize", "imageSize must be a number above 0");
@@ -84,6 +85,7 @@ function checkGroup(group: unknown, path: string, out: Problem[]) {
   for (const key of ["x", "y"]) if (!Number.isFinite(group[key])) out.push({ path: `${path}.${key}`, message: `${key} must be a number, in canvas coordinates (got ${show(group[key])})` });
   if (group.axis !== "x" && group.axis !== "y") out.push({ path: `${path}.axis`, message: `axis must be "x" or "y"; a group of one part still needs it (got ${show(group.axis)})` });
   if (group.locked !== undefined && typeof group.locked !== "boolean") out.push({ path: `${path}.locked`, message: "locked must be true or false" });
+  if (group.loose !== undefined && typeof group.loose !== "boolean") out.push({ path: `${path}.loose`, message: "loose must be true or false" });
   if (!Array.isArray(group.items) || group.items.length === 0) out.push({ path: `${path}.items`, message: "a group needs a list of at least one item" });
   else group.items.forEach((item, i) => checkItem(item, `${path}.items[${i}]`, out));
 }
@@ -142,6 +144,7 @@ function warn(doc: Record<string, unknown>, out: Problem[]) {
         /* a tap may also bring up a part on its screen, named "show:" and the part's id */
         const shows = typeof action.to === "string" && action.to.startsWith(SHOW_PREFIX) && seen.has(action.to.slice(SHOW_PREFIX.length));
         if (!shows && !leadsSomewhere(action, frameIds)) out.push({ path, message: `${show(action.to)} is not a screen id; use one of ${names}, "back", or "show:" and the id of a part on the same screen` });
+        if (action.hide !== undefined && !(typeof action.hide === "string" && seen.has(action.hide))) out.push({ path: `${path}.hide`, message: `${show(action.hide)} is not the id of a part; "hide" names the part this "show:" tap swaps out` });
       }
     });
   });

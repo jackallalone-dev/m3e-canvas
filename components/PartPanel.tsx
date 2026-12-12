@@ -34,6 +34,7 @@ import {
   TAPPABLE,
   TOGGLEABLE,
   Variant,
+  badgePlacesOf,
   baseRadii,
   contentWidth,
   defaultTabsFor,
@@ -383,17 +384,72 @@ export function PartHeader({
   );
 }
 
+/** The badges on a part's icons: pick the icon (where there is more than one), then none, a dot,
+ *  or a count. The badge is drawn on the icon itself, so it never has to be placed by hand. */
+export function BadgeSection({ item, onChange, p }: { item: Item; onChange: (patch: Partial<Item>) => void; p: Palette }) {
+  const lang = useLang();
+  const places = badgePlacesOf(item);
+  const [place, setPlace] = useState("");
+  /* "count" picked but nothing typed yet: the field stays up rather than falling back to a dot */
+  const [counting, setCounting] = useState(false);
+  if (!places.length) return null;
+  const key = places.some((s) => s.key === place) ? place : places[0].key;
+  const value = item.badges?.[key];
+  const mode = value === undefined ? "none" : value.trim() || counting ? "count" : "dot";
+  const set = (v: string | undefined) => {
+    const next = { ...(item.badges ?? {}) };
+    if (v === undefined) delete next[key];
+    else next[key] = v;
+    onChange({ badges: Object.keys(next).length ? next : undefined });
+  };
+  return (
+    <Section id="part-badge" icon="notifications" title={KIND_TEXT[lang].badge?.noun ?? "Badge"} p={p}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        {places.length > 1 && (
+          <Segmented<string>
+            options={places.map((s) => ({ key: s.key, icon: s.value ?? undefined, title: s.label, dot: item.badges?.[s.key] !== undefined }))}
+            value={key}
+            onChange={(k) => {
+              setPlace(k);
+              setCounting(false);
+            }}
+            p={p}
+            tight={places.length > 4}
+            label={t("badgeOn", lang)}
+          />
+        )}
+        <Segmented<"none" | "dot" | "count">
+          options={[
+            { key: "none", label: t("none", lang) },
+            { key: "dot", label: t("badgeDot", lang) },
+            { key: "count", label: t("quantity", lang) },
+          ]}
+          value={mode}
+          onChange={(m) => {
+            setCounting(m === "count");
+            set(m === "none" ? undefined : m === "dot" ? "" : value?.trim() || "1");
+          }}
+          p={p}
+          label={KIND_TEXT[lang].badge?.noun}
+        />
+        {/* M3 keeps a badge's count to four characters, "999+" at most */}
+        {mode === "count" && <Field value={value ?? ""} onChange={(v) => set(v.slice(0, 4))} placeholder="1" p={p} />}
+      </div>
+    </Section>
+  );
+}
+
 /** what a tap can be sent to: nothing, the screen it came from, a web page, or another screen */
 /** the parts on the selected part's screen a tap can bring up: a dialog, a menu, a sheet. The
  *  editor knows the screen's parts and hands them down to every panel that picks a tap action. */
-export type ShowTarget = { id: string; label: string; icon: string };
+export type ShowTarget = { id: string; label: string; icon: string; overlay: boolean };
 export const ShowTargets = createContext<ShowTarget[]>([]);
 
 export function actionOptionsOf(item: Item, frame: Frame | null, frames: Frame[], lang: Lang, shows: ShowTarget[] = []): SelectOption[] {
   return [
     { key: "none", label: t("none", lang), icon: "block" },
     /* a part on this screen to bring up, named with what it says */
-    ...shows.filter((s) => s.id !== item.id).map((s) => ({ key: SHOW_PREFIX + s.id, label: `${t("showPart", lang)}: ${s.label}`, icon: s.icon })),
+    ...shows.filter((s) => s.id !== item.id).map((s) => ({ key: SHOW_PREFIX + s.id, label: `${t(s.overlay ? "showPart" : "toggleShown", lang)}: ${s.label}`, icon: s.icon })),
     /* a part on a screen can bring up a sheet or a dialog that is not there yet: picking one makes it */
     ...(frame ? NEW_PART_KINDS.filter((k) => k !== item.kind).map((k) => ({ key: NEW_PART_PREFIX + k, label: t(k === "dialog" ? "newDialog" : k === "menu" ? "newMenu" : "newSheet", lang), icon: "add" })) : []),
     /* a FAB opens a menu where another part would flip its own look */
@@ -406,6 +462,24 @@ export function actionOptionsOf(item: Item, frame: Frame | null, frames: Frame[]
       .filter((f) => f.id !== frame?.id)
       .map((f) => ({ key: f.id, label: f.name || t("screen", lang), icon: frameIconOf(f) })),
   ];
+}
+
+/** For a tap that brings a part up: another part on the screen it sends away meanwhile, so the
+ *  two swap places tap after tap -- a list and a grid. None leaves the tap a plain show and hide. */
+export function SwapRow({ item, action, onChange, p }: { item: Item; action: Action | undefined; onChange: (a: Action) => void; p: Palette }) {
+  const lang = useLang();
+  const shows = useContext(ShowTargets);
+  const shown = shownPartOf(action);
+  if (!shown || !action) return null;
+  return (
+    <Select
+      options={[{ key: "none", label: t("none", lang), icon: "block" }, ...shows.filter((s) => s.id !== shown && s.id !== item.id).map((s) => ({ key: s.id, label: s.label, icon: s.icon }))]}
+      value={action.hide ?? "none"}
+      onChange={(k) => onChange({ ...action, hide: k === "none" ? undefined : k })}
+      p={p}
+      label={t("swapWith", lang)}
+    />
+  );
 }
 
 /** where a tap goes, with the map or the browser window under it. Parts that cannot be tapped
@@ -460,6 +534,7 @@ export function TriggerSection({
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         {head}
         <Select options={actionOptionsOf(item, frame, allFrames, lang, shows)} value={action?.to ?? "none"} onChange={pick} p={p} label={t("tapTo", lang)} />
+        <SwapRow item={item} action={action} onChange={set} p={p} />
         {/* a part brought up on this screen goes nowhere, so there is no map to draw */}
         {shownPartOf(action) ? null : isLink ? (
           <LinkStage self={frame} selfRect={selfRect} action={action} onChange={set} p={p} />

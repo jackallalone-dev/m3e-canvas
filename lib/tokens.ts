@@ -1823,8 +1823,16 @@ export type Item = {
   tabs?: NavTab[];
   /** navigation bars, rails and tab rows: index of the selected destination (0 when unset) */
   selected?: number;
+  /** buttons: the icon after the label rather than before it */
+  iconEnd?: boolean;
   /** list items: a switch at the trailing end instead of an icon; `checked` is its state */
   switch?: boolean;
+  /** badges put on the part's icons, by place: `icon` (an icon button's own, or a top app bar's
+   *  leading), `icon2`…`icon4`, or `tab:0`… on a navigation bar or rail. "" is a 6dp dot,
+   *  anything else the text of a 16dp pill */
+  badges?: Record<string, string>;
+  /** list items: a − count + stepper at the trailing end instead of an icon; `count` is the number it starts at */
+  stepper?: boolean;
   /** cards: no image area; `src` puts a picture in it */
   noImage?: boolean;
   /** cards: where the image area sits — the top when unset, a full-height side column, or the whole background behind the text */
@@ -1907,12 +1915,14 @@ export type Item = {
   openIcon?: string | null;
   /** which arrangement a carousel or a picker takes */
   layout?: PartLayout;
-  /** how many cards a carousel holds */
+  /** how many cards a carousel holds, or the number a list item's stepper starts at */
   count?: number;
   /** runtime-only: the editor is showing this FAB's menu open. Never written to JSON. */
   [fabOpen]?: boolean;
   /** runtime-only: the menu rises out of the part's top rather than dropping below it. */
   [menuUp]?: boolean;
+  /** runtime-only: the menu hangs from the part's end edge and grows back across the screen. */
+  [menuEnd]?: boolean;
   /** runtime-only: the time a preview visitor has set on a time picker. Never written to JSON. */
   [timeLive]?: TimeLive;
 };
@@ -1970,7 +1980,15 @@ export const SLIDE_SPEC: Partial<Record<Transition, { axis: "x" | "y"; enter: nu
 };
 
 export type Transition = "slide" | "slideLeft" | "slideUp" | "slideDown" | "fade" | "expand" | "none";
-export type Action = { to: string; transition: Transition; /** the address a `LINK_TARGET` action opens */ url?: string };
+export type Action = {
+  to: string;
+  transition: Transition;
+  /** the address a `LINK_TARGET` action opens */
+  url?: string;
+  /** with a `SHOW_PREFIX` target: the part sent away while that one is up and brought back when
+   *  it goes, so the two swap places tap after tap -- a list and a grid of the same things */
+  hide?: string;
+};
 
 /** the height a button is drawn at: the author's, else M3's medium button. An icon button has
  *  only the one measure -- it is a circle -- so its diameter is its height. */
@@ -2111,6 +2129,12 @@ export function shownParts(items: Item[]): Set<string> {
   }
   return out;
 }
+/** every part the given parts send away while they bring another up: shown until then */
+export function swappedParts(items: Item[]): Set<string> {
+  const out = new Set<string>();
+  for (const it of items) for (const { action } of actionsOf(it)) if (shownPartOf(action) && action.hide) out.add(action.hide);
+  return out;
+}
 /** How a part a tap brings up comes in and goes away, as the transform and opacity it starts
  *  from and ends at: a bottom sheet rises from below by its own height, a side sheet comes in
  *  from the side, and the rest grow in from a little smaller as they fade in. `carried` is the
@@ -2167,6 +2191,7 @@ export function parentsOf(groups: Group[], widths: Record<string, number>): Map<
   );
   if (!boxes.length) return out;
   for (const g of groups) {
+    if (g.loose) continue;
     const bb = groupBounds(g, widths);
     const cx = (bb.l + bb.r) / 2;
     const cy = (bb.t + bb.b) / 2;
@@ -2214,8 +2239,13 @@ export function descendantsOf(groups: Group[], id: string, widths: Record<string
 }
 
 /** The order groups are drawn in: as they are listed, except that whatever was put on a
- *  container is drawn just after it, so it is always on it. */
+ *  container is drawn just after it, so it is always on it; a box or a card is drawn under the
+ *  other parts, so one it lies over without holding is not hidden by it; and a sheet, a dialog
+ *  or another overlay is drawn over everything else on the screen, wherever it was put in the list. */
 export function paintOrder(groups: Group[], widths: Record<string, number>): Group[] {
+  const overlay = (g: Group) => g.items.some((it) => OVERLAY_KINDS.includes(it.kind));
+  const backdrop = (g: Group) => !overlay(g) && g.items.every((it) => it.kind === "box" || it.kind === "card");
+  groups = [...groups.filter(backdrop), ...groups.filter((g) => !overlay(g) && !backdrop(g)), ...groups.filter(overlay)];
   const parents = parentsOf(groups, widths);
   if (!parents.size) return groups;
   const kids = childrenOf(groups, widths, parents);
@@ -2286,6 +2316,55 @@ export function carriedBy(groups: Group[], targets: Set<string>, widths: Record<
   return out;
 }
 
+/** Groups just dropped are put on what they landed on -- unless that is a sheet or a dialog out
+ *  of sight on the canvas (`hidden`, as `hiddenOnCanvas` gives it): then they lie loose on the
+ *  screen under it, since the author could not see what they were dropping onto. */
+export function settleDropped(groups: Group[], moved: Set<string>, hidden: Set<string>, widths: Record<string, number>): Group[] {
+  const fresh = groups.map((g) => {
+    if (!moved.has(g.id) || !g.loose) return g;
+    const { loose: _, ...rest } = g;
+    return rest;
+  });
+  const parents = parentsOf(fresh, widths);
+  const kindOf = new Map(fresh.flatMap((g) => g.items.map((it) => [it.id, it.kind] as const)));
+  /* only a sheet or a dialog covers the screen it hides over; a hidden box is a view the part is
+     meant to go on, and it comes up with the part once the part is selected */
+  const coversScreen = (id: string) => OVERLAY_KINDS.includes(kindOf.get(id) ?? "box");
+  return fresh.map((g) => {
+    const parent = parents.get(g.id) ?? "";
+    return moved.has(g.id) && hidden.has(parent) && coversScreen(parent) ? { ...g, loose: true } : g;
+  });
+}
+
+/** For the canvas: the parts kept out of sight. A part a tap shows and hides -- a sheet, a
+ *  dialog, a button -- is drawn only while it, something on it, or a part whose tap shows it
+ *  (from any place on it, such as a top bar's icon) is selected; what lies on it hides with it. */
+export function hiddenOnCanvas(groups: Group[], selected: Set<string>, widths: Record<string, number>): Set<string> {
+  const items = groups.flatMap((g) => g.items);
+  const ids = new Set(items.map((it) => it.id));
+  const shown = new Set([...shownParts(items)].filter((id) => ids.has(id)));
+  const out = new Set<string>();
+  if (!shown.size) return out;
+  const carried = carriedBy(groups, shown, widths);
+  const home = homesOf(groups);
+  const awake = new Set<string>();
+  for (const it of items) {
+    if (!selected.has(it.id)) continue;
+    if (shown.has(it.id)) awake.add(it.id);
+    const holder = carried.get(home.get(it.id) ?? "");
+    if (holder) awake.add(holder);
+    for (const { action } of actionsOf(it)) {
+      const id = shownPartOf(action);
+      if (id) awake.add(id);
+    }
+  }
+  for (const g of groups) {
+    const holder = carried.get(g.id);
+    for (const it of g.items) if ((shown.has(it.id) && !awake.has(it.id)) || (holder && !awake.has(holder))) out.add(it.id);
+  }
+  return out;
+}
+
 /** the half of a split button a tap landed on: the words, or the arrow beside them */
 export const SPLIT_MAIN_SLOT = "main";
 /** the slot a split button's arrow segment carries: the label segment keeps the part's own action,
@@ -2308,6 +2387,8 @@ export const opensMenu = (it: Item) => hasMenu(it) || dropsMenu(it);
 export const fabOpen = Symbol("fabOpen");
 /** runtime-only: the menu is drawn rising out of the part's top. Never part of a saved sketch. */
 export const menuUp = Symbol("menuUp");
+/** runtime-only: the menu is drawn hanging from the part's end edge. Never part of a saved sketch. */
+export const menuEnd = Symbol("menuEnd");
 /** runtime-only: the time a visitor has set on a time picker in the preview, and which field they
  *  are setting. Never part of a saved sketch. */
 export const timeLive = Symbol("timeLive");
@@ -2327,6 +2408,13 @@ export function splitMenuRisesAt(it: Item, top: number, frame: Frame | null): bo
   const y = top - frame.y;
   const below = frameSizeOf(frame).h - (y + buttonHeightOf(it));
   return SPLIT_MENU_SHEET_GAP + splitMenuHeight(it) > below && y > below;
+}
+/** Which edge a split button's menu hangs from: the button's start, or -- for a button on the
+ *  right half of its screen -- its end, so a sheet wider than the button grows back across the
+ *  screen instead of off its edge. `left` and `width` are the closed button's. */
+export function splitMenuEndsAt(it: Item, left: number, width: number, frame: Frame | null): boolean {
+  if (!frame || !dropsMenu(it)) return false;
+  return left - frame.x + width / 2 > frameSizeOf(frame).w / 2;
 }
 /** the patch that gives a FAB a menu, or takes it away again; its entries are kept either way */
 export function menuPatch(it: Item, on: boolean): Partial<Item> {
@@ -2392,7 +2480,7 @@ export const TRANSITIONS: { key: Transition; label: string; icon: string }[] = [
 export function actionSlotsOf(it: Item): IconSlot[] {
   if (it.kind === "topAppBar" || it.kind === "searchBar" || it.kind === "bottomNav" || it.kind === "navRail" || it.kind === "toolbar") return iconSlotsOf(it).filter((s) => !!s.value);
   /* a list item's icons are places of their own, beside the row's own tap; a trailing switch is not */
-  if (it.kind === "listItem") return iconSlotsOf(it).filter((s) => !!s.value && !(s.key === "icon2" && it.switch));
+  if (it.kind === "listItem") return iconSlotsOf(it).filter((s) => !!s.value && !(s.key === "icon2" && (it.switch || it.stepper)));
   /* the entries of a menu, whichever FAB opens it */
   if (it.kind === "fabMenu" || it.kind === "menu" || opensMenu(it)) return (it.tabs ?? []).map((t, i) => ({ key: `tab:${i}`, label: t.label || `${i + 1}`, value: t.icon || null }));
   if (it.kind === "tabs") return (it.tabs ?? []).map((t, i) => ({ key: `tab:${i}`, label: t.label || `${i + 1}`, value: null }));
@@ -2400,6 +2488,21 @@ export function actionSlotsOf(it: Item): IconSlot[] {
   if (it.kind === "carousel") return carouselCardsOf(it).map((_, i) => ({ key: `tab:${i}`, label: `${i + 1}`, value: null }));
   return [];
 }
+
+/** the icons of a part a badge can be put on: every icon it shows -- a button's or a FAB's, the
+ *  ends of a bar, a field or a row, the entries of a bar, tabs or a menu -- but not the picture a
+ *  card, an image or a map stands in for */
+export function badgePlacesOf(it: Item): IconSlot[] {
+  if (it.kind === "card" || it.kind === "image" || it.kind === "camera" || it.kind === "map") return [];
+  if (it.kind === "tabs" || it.kind === "menu") return (it.tabs ?? []).map((tab, i) => ({ key: `tab:${i}`, label: tab.label || `${i + 1}`, value: tab.icon || null })).filter((s) => !!s.value);
+  /* a list item's trailing switch or stepper is not an icon */
+  return iconSlotsOf(it).filter((s) => !!s.value && !(it.kind === "listItem" && s.key === "icon2" && (it.switch || it.stepper)));
+}
+
+/** the highest a list item's stepper counts to; it counts down to 0 */
+export const STEPPER_MAX = 99;
+/** the number a list item's stepper shows after a tap on its − (`-1`) or + (`1`) */
+export const stepCount = (n: number, by: 1 | -1) => Math.max(0, Math.min(STEPPER_MAX, n + by));
 
 /** the icon a toggle button shows when on: an explicit null means none */
 export const toggleIcon = (it: Item): string | null => (it.toggle && it.toggle.icon !== undefined ? it.toggle.icon : it.icon);
@@ -2805,6 +2908,9 @@ export type Group = {
   /** a hand-made group: parts keep their own offsets (in `pos`) and move as one layer */
   free?: boolean;
   pos?: Record<string, { x: number; y: number }>;
+  /** lies on the screen under a sheet or a dialog rather than on it: dropped there while the
+   *  sheet was out of sight, or let out of it from the Layers panel. It does not hide with it. */
+  loose?: boolean;
 };
 
 export type FrameMode = "blank" | "phone";

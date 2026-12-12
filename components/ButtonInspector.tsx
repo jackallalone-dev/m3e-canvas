@@ -32,6 +32,7 @@ import {
   frameSizeOf,
   isFab,
   toggleIcon,
+  TOGGLEABLE,
   connectSpecOf,
   buttonMenu,
   menuOpenIcon,
@@ -42,7 +43,7 @@ import { Icon, M3Static } from "./M3Node";
 import { Field, NamedSizes, PanelShell, Section, Segmented, Select, SelectOption, Slider, Toggle } from "./ui";
 import { AiHooks } from "./Inspector";
 import { LinkStage, TapStage } from "./TapStage";
-import { AlignBox, EffectRows, StateRows, EntryList, IconCell, NoteSection, PartHeader, PartTabs, PercentRow, PlaceFn, ShowTargets, StyleRun, Tab, WidthRun, actionOptionsOf } from "./PartPanel";
+import { AlignBox, BadgeSection, SwapRow, EffectRows, StateRows, EntryList, IconCell, NoteSection, PartHeader, PartTabs, PercentRow, PlaceFn, ShowTargets, StyleRun, Tab, WidthRun, actionOptionsOf } from "./PartPanel";
 import { KIND_TEXT, t, useLang } from "@/lib/i18n";
 
 export type { PlaceFn };
@@ -224,7 +225,10 @@ export function ButtonInspector({
   const isExtended = item.kind === "extendedFab";
   /* the parts with no words of their own: their text section is the icon alone */
   const iconOnly = isIcon || item.kind === "fab";
-  const isToggle = !!item.toggle;
+  /* a button can wear an on look of its own (a toggle), or wear it while the part its tap brings
+     up is shown (a list/grid switch); only the first is the toggle action */
+  const flipsLook = !!item.toggle;
+  const isToggle = flipsLook && !item.action;
   const isLink = item.action?.to === LINK_TARGET;
   const setToggle = (patch: Partial<NonNullable<Item["toggle"]>>) => onChange({ toggle: { ...(item.toggle ?? {}), ...patch } });
 
@@ -322,7 +326,7 @@ export function ButtonInspector({
           <Section id="btn-text" icon={iconOnly ? "insert_emoticon" : "short_text"} title={t(iconOnly ? "icon" : "text", lang)} p={p} onToggle={(open) => { if (!open) setPicker("none"); }}>
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                {(isToggle || menuOwner) && <StateMark on={false} p={p} title={t("normalState", lang)} />}
+                {(flipsLook || menuOwner) && <StateMark on={false} p={p} title={t("normalState", lang)} />}
                 {!iconOnly && (
                   <div style={{ flex: 1, minWidth: 0 }} onFocusCapture={() => setShownOn(false)}>
                     <Field value={item.label} onChange={(label) => onChange({ label })} placeholder={t("label", lang)} p={p} />
@@ -336,7 +340,20 @@ export function ButtonInspector({
                 {iconOnly && <span style={{ flex: 1 }} />}
               </div>
               {picker === "icon" && <IconPicker value={item.icon} onChange={(icon) => onChange({ icon })} onClose={() => setPicker("none")} palette={p} />}
-              {isToggle && (
+              {/* a button with words and an icon may carry the icon on either side of them */}
+              {item.kind === "button" && item.icon && item.label.trim() && (
+                <Segmented<"start" | "end">
+                  options={[
+                    { key: "start", icon: "keyboard_tab_rtl", label: t("leading", lang) },
+                    { key: "end", icon: "keyboard_tab", label: t("trailing", lang) },
+                  ]}
+                  value={item.iconEnd ? "end" : "start"}
+                  onChange={(k) => onChange({ iconEnd: k === "end" || undefined })}
+                  p={p}
+                  label={t("icon", lang)}
+                />
+              )}
+              {flipsLook && (
                 /* the on look: an empty box keeps the normal text, shown faintly as the placeholder */
                 <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                   <StateMark on p={p} title={t("onState", lang)} />
@@ -368,10 +385,11 @@ export function ButtonInspector({
               {picker === "open" && <IconPicker value={menuOpenIcon(item)} onChange={(openIcon) => onChange({ openIcon })} onClose={() => setPicker("none")} palette={p} />}
             </div>
           </Section>
+          <BadgeSection item={item} onChange={onChange} p={p} />
           <Section id="btn-style" icon="palette" title={t("style", lang)} p={p}>
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                {(isToggle || menuOwner) && <StateMark on={false} p={p} title={t("normalState", lang)} />}
+                {(flipsLook || menuOwner) && <StateMark on={false} p={p} title={t("normalState", lang)} />}
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <StyleRun
                     kind={item.kind}
@@ -402,7 +420,7 @@ export function ButtonInspector({
                   </div>
                 </div>
               )}
-              {isToggle && (
+              {flipsLook && (
                 <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                   <StateMark on p={p} title={t("onState", lang)} />
                   <div style={{ flex: 1, minWidth: 0 }}>
@@ -518,6 +536,15 @@ export function ButtonInspector({
                 p={p}
                 label={t("tapTo", lang)}
               />
+            )}
+            {!split && !menuEditor && shownPartOf(item.action) && (
+              <>
+                <SwapRow item={item} action={item.action} onChange={(action) => onChange({ action })} p={p} />
+                {/* the button wears its on look while the part it brings up is shown: a grid icon turns into a list one */}
+                {TOGGLEABLE.includes(item.kind) && (
+                  <Toggle on={flipsLook} onChange={(on) => onChange({ toggle: on ? (item.toggle ?? {}) : undefined })} p={p} label={t("flipWhileShown", lang)} grow />
+                )}
+              </>
             )}
             {menuEditor && (
               <>

@@ -87,7 +87,8 @@ describe("parts carried by a sheet", () => {
     expect(carried.get("gon")).toBe("sheet");
     expect(carried.get("gu")).toBe("sheet");
     const { paintOrder } = await import("./tokens");
-    expect(paintOrder(groups, {}).map((x) => x.id)).toEqual(["gs", "gu", "gon", "go"]);
+    /* the sheet covers the button that opens it, and what lies on it comes up with it */
+    expect(paintOrder(groups, {}).map((x) => x.id)).toEqual(["go", "gs", "gu", "gon"]);
     expect(carried.has("go")).toBe(false);
     expect(carried.has("gs")).toBe(false);
   });
@@ -135,6 +136,13 @@ describe("nodes", () => {
     expect(paintOrder(groups, {}).map((g) => g.id)).toEqual(["ga", "gs", "gc", "gt"]);
     /* hidden with the sheet two levels up */
     expect(carriedBy(groups, new Set(["sheet"]), {}).get("gt")).toBe("sheet");
+  });
+
+  it("draws a side sheet over the parts listed after it", async () => {
+    const { paintOrder } = await import("./tokens");
+    const side = { id: "gs", x: 100, y: 0, axis: "y" as const, items: [{ ...makeItem("sideSheet"), id: "side" }] };
+    const later = { id: "gb", x: 16, y: 100, axis: "x" as const, items: [{ ...makeItem("button"), id: "b" }] };
+    expect(paintOrder([side, later], {}).map((g) => g.id)).toEqual(["gb", "gs"]);
   });
 });
 

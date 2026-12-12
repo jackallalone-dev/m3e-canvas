@@ -78,6 +78,8 @@ import {
   MENU_ITEM_H,
   TOOLTIP_PLAIN_H,
   topBarTrailingOf,
+  STEPPER_MAX,
+  menuEnd,
 } from "@/lib/tokens";
 import { CircularProgress, LinearProgress, LoadingIndicator } from "./Loading";
 import { CarouselBody, DatePickerBody, TimePickerBody } from "./Pickers";
@@ -97,13 +99,33 @@ export function Icon({
   color,
   fill,
   weight,
+  slot,
 }: {
   name: string;
   size?: number;
   color?: string;
   fill?: boolean;
   weight?: number;
+  /** the place on its part this icon is (`icon`, `icon2`, `tab:0`...): a badge the part puts on
+   *  that place is drawn on it */
+  slot?: string;
 }) {
+  const badges = useContext(BadgeCtx);
+  const badge = slot === undefined ? undefined : badges?.badges?.[slot];
+  if (badge !== undefined && badges) {
+    const text = badge.trim();
+    /* where M3 places one: a dot on the icon's top-right corner, a pill reaching up past its top
+     * and 4dp past its end. The pill is held by that end and a longer count grows back over the
+     * icon, so it stays inside the part -- a cart at the end of a bar is not cut off by the screen */
+    return (
+      <span style={{ position: "relative", display: "inline-flex" }}>
+        <Icon name={name} size={size} color={color} fill={fill} weight={weight} />
+        <span style={{ position: "absolute", ...(text ? { right: -4, top: -4 } : { left: size - 6, top: 0 }), lineHeight: 0, pointerEvents: "none" }}>
+          <BadgeMark text={text} p={badges.p} />
+        </span>
+      </span>
+    );
+  }
   return (
     <span
       className="msr"
@@ -141,7 +163,9 @@ export type Ripple = {
 };
 
 /** how long a ripple takes to cover what it was started in */
-export const RIPPLE_GROW = 0.42;
+export const RIPPLE_GROW = 0.3;
+/** the standard curve a ripple spreads and fades on: an even glide out, not a burst that stalls */
+const RIPPLE_EASE = [0.4, 0, 0.2, 1] as const;
 
 /** how far out of the point touched a circle must grow to cover the whole of an element */
 export function rippleSize(r: { width: number; height: number }, x: number, y: number): number {
@@ -150,8 +174,8 @@ export function rippleSize(r: { width: number; height: number }, x: number, y: n
 
 /** The circles themselves: they spread out of the point touched at the colour of whatever is
  *  written on the part -- white over a filled button -- and fade once the finger is off it.
- *  M3's pressed state layer is a tenth of that colour; the ripple arrives a shade stronger and
- *  settles onto it. The caller gives them something to be clipped by. */
+ *  A quick tap still gets the whole ripple: let go early, the circle keeps spreading until it
+ *  covers the part, and only then fades. The caller gives them something to be clipped by. */
 export function Ripples({ list, color }: { list: Ripple[]; color: string }) {
   const reducedMotion = useReducedMotion();
   return (
@@ -160,10 +184,16 @@ export function Ripples({ list, color }: { list: Ripple[]; color: string }) {
         <motion.span
           key={r.id}
           aria-hidden
-          initial={{ opacity: 0.16, scale: r.from ?? 0 }}
+          initial={{ opacity: r.from ? 0.12 : 0, scale: r.from ?? 0.1 }}
           animate={{ opacity: 0.12, scale: 1 }}
-          exit={{ opacity: 0 }}
-          transition={reducedMotion ? { duration: 0 } : { scale: { duration: r.dur ?? RIPPLE_GROW, ease: MENU_EASE }, opacity: { duration: 0.3, ease: MENU_EASE } }}
+          exit={{
+            opacity: 0,
+            scale: 1,
+            transition: reducedMotion
+              ? { duration: 0 }
+              : { scale: { duration: RIPPLE_GROW, ease: RIPPLE_EASE }, opacity: { delay: RIPPLE_GROW / 2, duration: 0.3, ease: RIPPLE_EASE } },
+          }}
+          transition={reducedMotion ? { duration: 0 } : { scale: { duration: r.dur ?? RIPPLE_GROW, ease: RIPPLE_EASE }, opacity: { duration: 0.1, ease: RIPPLE_EASE } }}
           style={{
             position: "absolute",
             left: r.x - r.d / 2,
@@ -269,6 +299,7 @@ export function ButtonContent({ item }: { item: Item }) {
       className="m3-size-ease"
       style={{
         display: "inline-flex",
+        flexDirection: item.iconEnd ? "row-reverse" : undefined,
         alignItems: "center",
         justifyContent: "center",
         width: item.size ? "100%" : undefined,
@@ -283,7 +314,7 @@ export function ButtonContent({ item }: { item: Item }) {
         whiteSpace: "nowrap",
       }}
     >
-      {hasIcon && <Icon name={item.icon!} size={m.icon} fill={item.variant === "filled"} />}
+      {hasIcon && <Icon name={item.icon!} size={m.icon} fill={item.variant === "filled"} slot="icon" />}
       {hasLabel && <span>{item.label}</span>}
     </span>
   );
@@ -310,7 +341,7 @@ function ExtendedFabContent({ item }: { item: Item }) {
         whiteSpace: "nowrap",
       }}
     >
-      {hasIcon && <Icon name={item.icon!} size={m.icon} />}
+      {hasIcon && <Icon name={item.icon!} size={m.icon} slot="icon" />}
       {hasLabel && <span>{item.label}</span>}
     </span>
   );
@@ -337,7 +368,7 @@ function ChipContent({ item, p }: { item: Item; p: Palette }) {
         color: on ? p.onSecondaryContainer : undefined,
       }}
     >
-      {lead && <Icon name={lead} size={m.icon} />}
+      {lead && <Icon name={lead} size={m.icon} slot="icon" />}
       <span>{item.label}</span>
     </span>
   );
@@ -354,6 +385,23 @@ function SwitchContent({ item, p }: { item: Item; p: Palette }) {
 }
 
 /** the M3 switch track and handle, 52 × 32 */
+/** a list item's − count + stepper: two 40dp outlined round buttons with the number between,
+ *  112dp in all (the preview's hit areas are laid over the buttons by that measure); − dims at 0 */
+function StepperControl({ n, p }: { n: number; p: Palette }) {
+  const button = (icon: string, off: boolean) => (
+    <div style={{ width: 40, height: 40, borderRadius: 20, boxSizing: "border-box", border: `1px solid ${p.outlineVariant}`, display: "grid", placeItems: "center", color: p.onSurfaceVariant, opacity: off ? 0.38 : 1 }}>
+      <Icon name={icon} size={20} />
+    </div>
+  );
+  return (
+    <div style={{ display: "flex", alignItems: "center", flex: "0 0 auto" }}>
+      {button("remove", n <= 0)}
+      <div style={{ width: 32, textAlign: "center", fontSize: 16, fontWeight: 500, color: p.onSurface, fontVariantNumeric: "tabular-nums" }}>{n}</div>
+      {button("add", n >= STEPPER_MAX)}
+    </div>
+  );
+}
+
 function SwitchControl({ on, p }: { on: boolean; p: Palette }) {
   return (
     <span
@@ -483,7 +531,7 @@ function SplitButtonContent({ item, p, open }: { item: Item; p: Palette; open?: 
           overflow: "hidden",
         }}
       >
-        {item.icon && <Icon name={item.icon} size={m.icon} fill={item.variant === "filled"} />}
+        {item.icon && <Icon name={item.icon} size={m.icon} fill={item.variant === "filled"} slot="icon" />}
         {hasLabel && <span>{item.label}</span>}
         <RippleShape part={SPLIT_MAIN_SLOT} />
       </span>
@@ -563,7 +611,7 @@ function MenuButtonFace({ item: shut, p, open }: { item: Item; p: Palette; open:
         position: "relative",
       }}
     >
-      {icon ? item.icon && <Icon name={item.icon} size={buttonMetrics(h).icon} fill={item.variant === "filled"} /> : <ButtonContent item={item} />}
+      {icon ? item.icon && <Icon name={item.icon} size={buttonMetrics(h).icon} fill={item.variant === "filled"} slot="icon" /> : <ButtonContent item={item} />}
     </span>
   );
 }
@@ -575,6 +623,7 @@ function SplitMenuContent({ item, p, shown = true }: { item: Item; p: Palette; s
   const w = useWeight();
   const reducedMotion = useReducedMotion();
   const up = menuRises(item);
+  const end = item[menuEnd] === true;
   const tabs = item.tabs ?? [];
   const phase = useOpenPhase(shown);
   const open = phase === "open";
@@ -585,7 +634,7 @@ function SplitMenuContent({ item, p, shown = true }: { item: Item; p: Palette; s
       transition={reducedMotion ? { duration: 0 } : { duration: open ? MENU_ROLL : MENU_SHUT, ease: MENU_EASE }}
       style={{
         /* it unrolls out of the edge the button is on */
-        transformOrigin: up ? "50% 100%" : "50% 0%",
+        transformOrigin: `${end ? "100%" : "50%"} ${up ? "100%" : "0%"}`,
         background: p.surfaceContainer,
         color: p.onSurface,
         borderRadius: scaleR(12),
@@ -639,7 +688,7 @@ function SplitMenuContent({ item, p, shown = true }: { item: Item; p: Palette; s
     >
       {up && sheet}
       {/* the button keeps its own width whatever the sheet under it comes to */}
-      <span style={{ alignSelf: "flex-start" }}>
+      <span style={{ alignSelf: end ? "flex-end" : "flex-start" }}>
         {item.kind === "splitButton" ? <SplitButtonContent item={item} p={p} open={open} /> : <MenuButtonFace item={item} p={p} open={open} />}
       </span>
       {!up && sheet}
@@ -674,7 +723,11 @@ function RadioContent({ item, p }: { item: Item; p: Palette }) {
 
 /** A badge: a 6dp dot when it has no text, a 16dp pill with the count otherwise. */
 function BadgeContent({ item, p }: { item: Item; p: Palette }) {
-  const text = item.label.trim();
+  return <BadgeMark text={item.label} p={p} />;
+}
+
+function BadgeMark({ text: raw, p }: { text: string; p: Palette }) {
+  const text = raw.trim();
   if (!text) return <span style={{ display: "inline-block", width: 6, height: 6, borderRadius: 3, background: p.error }} />;
   return (
     <span
@@ -908,7 +961,7 @@ function FabMenuContent({ item, p, shown = true }: { item: Item; p: Palette; sho
             transition={fade(i)}
             style={{ position: "relative", display: "inline-flex", alignItems: "center", gap: 12, minWidth: 0 }}
           >
-            {tab.icon && <Icon name={tab.icon} size={22} />}
+            {tab.icon && <Icon name={tab.icon} size={22} slot={`tab:${i}`} />}
             <span style={ellipsis}>{tab.label}</span>
           </motion.span>
         </motion.span>
@@ -963,7 +1016,7 @@ function FabMenuContent({ item, p, shown = true }: { item: Item; p: Palette; sho
               transition={reducedMotion ? { duration: 0 } : { duration: 0.1, delay: open ? 0 : menuButtonWait(item) + 0.04 }}
               style={{ gridArea: "1 / 1", display: "grid", placeItems: "center" }}
             >
-              <Icon name={item.icon} size={24} />
+              <Icon name={item.icon} size={24} slot="icon" />
             </motion.span>
           )}
         </span>
@@ -978,11 +1031,29 @@ function FieldLine({ item, color }: { item: Item; color: string }) {
   return <span style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 0, borderTop: `${item.status ? 2 : 1}px ${item.state === "readOnly" ? "dashed" : "solid"} ${color}` }} />;
 }
 
-function Body({ item, p, tabScroll, menuShown }: { item: Item; p: Palette; tabScroll?: number; menuShown?: boolean }) {
+/** the badges of the part being drawn, for its icons to find by place; only a part on the canvas
+ *  or the preview gives them, so a part measured offscreen or an icon in a panel has none */
+const BadgeCtx = createContext<{ badges?: Record<string, string>; p: Palette } | null>(null);
+
+function Body(props: { item: Item; p: Palette; tabScroll?: number; menuShown?: boolean }) {
+  return (
+    <BadgeCtx.Provider value={{ badges: props.item.badges, p: props.p }}>
+      <BodyInner {...props} />
+    </BadgeCtx.Provider>
+  );
+}
+
+function BodyInner({ item, p, tabScroll, menuShown }: { item: Item; p: Palette; tabScroll?: number; menuShown?: boolean }) {
   const lang = useLang();
   const w = useWeight();
   const hasLabel = item.label.trim().length > 0;
   const hasSupporting = !!item.supporting?.trim();
+  /* a bar on a chosen fill draws its icons and words in that fill's "on" colour */
+  if (item.fill && (item.kind === "topAppBar" || item.kind === "bottomNav" || item.kind === "navRail" || item.kind === "tabs")) {
+    const ink = onToken(item.fill, p);
+    /* off the surface roles a tab's primary-coloured label and line would vanish, so they take the ink too */
+    p = { ...p, onSurface: ink, onSurfaceVariant: ink, ...(item.kind === "tabs" && !item.fill.startsWith("surface") ? { primary: ink } : {}) };
+  }
 
   if (menuOpen(item)) return dropsMenu(item) ? <SplitMenuContent item={item} p={p} shown={menuShown} /> : <FabMenuContent item={item} p={p} shown={menuShown} />;
   if (MEASURED.includes(item.kind)) return <MeasuredContent item={item} p={p} />;
@@ -1019,7 +1090,7 @@ function Body({ item, p, tabScroll, menuShown }: { item: Item; p: Palette; tabSc
         <div style={{ padding: "8px 0" }}>
           {(item.tabs ?? []).map((tab, i) => (
             <div key={i} style={{ display: "flex", alignItems: "center", gap: 12, height: MENU_ITEM_H, padding: "0 12px", fontSize: 14, fontWeight: w(500, 700), whiteSpace: "nowrap", boxSizing: "border-box" }}>
-              {tab.icon && <Icon name={tab.icon} size={24} color={p.onSurfaceVariant} />}
+              {tab.icon && <Icon name={tab.icon} size={24} color={p.onSurfaceVariant} slot={`tab:${i}`} />}
               <span style={ellipsis}>{tab.label}</span>
             </div>
           ))}
@@ -1030,7 +1101,9 @@ function Body({ item, p, tabScroll, menuShown }: { item: Item; p: Palette; tabSc
       /* the icon is the one the M3 size the circle lands on asks for */
       return (
         <div style={{ display: "grid", placeItems: "center", height: "100%" }}>
-          {item.icon && <Icon name={item.icon} size={buttonMetrics(buttonHeightOf(item)).icon} fill={item.variant === "filled"} />}
+          {item.icon && (
+            <Icon name={item.icon} size={buttonMetrics(buttonHeightOf(item)).icon} fill={item.variant === "filled"} slot="icon" />
+          )}
         </div>
       );
 
@@ -1038,7 +1111,7 @@ function Body({ item, p, tabScroll, menuShown }: { item: Item; p: Palette; tabSc
       const s = item.size ?? 56;
       return (
         <div style={{ display: "grid", placeItems: "center", height: "100%" }}>
-          {item.icon && <Icon name={item.icon} size={Math.round(s * 0.42)} />}
+          {item.icon && <Icon name={item.icon} size={Math.round(s * 0.42)} slot="icon" />}
         </div>
       );
     }
@@ -1065,7 +1138,7 @@ function Body({ item, p, tabScroll, menuShown }: { item: Item; p: Palette; tabSc
             {/* no leading icon: the title starts 16dp in (the row's 4 plus 12), as M3 has it */}
             {item.icon ? (
               <div style={{ width: 48, height: 48, display: "grid", placeItems: "center", flex: "0 0 auto" }}>
-                <Icon name={item.icon} size={24} color={p.onSurface} />
+                <Icon name={item.icon} size={24} color={p.onSurface} slot="icon" />
               </div>
             ) : (
               <div style={{ width: 8, flex: "0 0 auto" }} />
@@ -1075,7 +1148,9 @@ function Body({ item, p, tabScroll, menuShown }: { item: Item; p: Palette; tabSc
             </div>
             {topBarTrailingOf(item).reverse().map((k) => (
               <div key={k} style={{ width: 48, height: 48, display: "grid", placeItems: "center", flex: "0 0 auto" }}>
-                {item[k] && <Icon name={item[k]!} size={24} color={p.onSurfaceVariant} />}
+                {item[k] && (
+                  <Icon name={item[k]!} size={24} color={p.onSurfaceVariant} slot={k} />
+                )}
               </div>
             ))}
           </div>
@@ -1091,11 +1166,11 @@ function Body({ item, p, tabScroll, menuShown }: { item: Item; p: Palette; tabSc
     case "searchBar":
       return (
         <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "0 16px", height: "100%" }}>
-          {item.icon && <Icon name={item.icon} size={24} color={p.onSurface} />}
+          {item.icon && <Icon name={item.icon} size={24} color={p.onSurface} slot="icon" />}
           <div style={{ flex: 1, minWidth: 0, fontSize: 16, color: p.onSurfaceVariant, ...ellipsis }}>
             {item.label}
           </div>
-          {item.icon2 && <Icon name={item.icon2} size={24} color={p.onSurfaceVariant} />}
+          {item.icon2 && <Icon name={item.icon2} size={24} color={p.onSurfaceVariant} slot="icon2" />}
         </div>
       );
 
@@ -1198,7 +1273,7 @@ function Body({ item, p, tabScroll, menuShown }: { item: Item; p: Palette; tabSc
                 flex: "0 0 auto",
               }}
             >
-              <Icon name={item.icon} size={22} />
+              <Icon name={item.icon} size={22} slot="icon" />
             </div>
           )}
           <div style={{ flex: 1, minWidth: 0 }}>
@@ -1207,7 +1282,7 @@ function Body({ item, p, tabScroll, menuShown }: { item: Item; p: Palette; tabSc
               <div style={{ fontSize: 13, color: p.onSurfaceVariant, ...ellipsis }}>{item.supporting}</div>
             )}
           </div>
-          {item.switch ? <SwitchControl on={!!item.checked} p={p} /> : item.icon2 && <Icon name={item.icon2} size={22} color={p.onSurfaceVariant} />}
+          {item.stepper ? <StepperControl n={item.count ?? 1} p={p} /> : item.switch ? <SwitchControl on={!!item.checked} p={p} /> : item.icon2 && <Icon name={item.icon2} size={22} color={p.onSurfaceVariant} slot="icon2" />}
         </div>
       );
     }
@@ -1226,7 +1301,7 @@ function Body({ item, p, tabScroll, menuShown }: { item: Item; p: Palette; tabSc
         >
           {item.icon && (
             <div style={{ textAlign: "center", color: p.primary }}>
-              <Icon name={item.icon} size={24} />
+              <Icon name={item.icon} size={24} slot="icon" />
             </div>
           )}
           {hasLabel && (
@@ -1309,7 +1384,7 @@ function Body({ item, p, tabScroll, menuShown }: { item: Item; p: Palette; tabSc
       return (
         <div style={{ position: "relative", height: "100%" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12, padding: `0 ${trailing ? 12 : 16}px 0 ${item.icon ? 12 : 16}px`, height: "100%" }}>
-            {item.icon && <Icon name={item.icon} size={24} color={p.onSurfaceVariant} />}
+            {item.icon && <Icon name={item.icon} size={24} color={p.onSurfaceVariant} slot="icon" />}
             <span
               style={{
                 flex: 1,
@@ -1323,7 +1398,7 @@ function Body({ item, p, tabScroll, menuShown }: { item: Item; p: Palette; tabSc
             >
               {value || item.label}
             </span>
-            {trailing && <Icon name={trailing} size={24} color={accent} />}
+            {trailing && <Icon name={trailing} size={24} color={accent} slot={item.status ? undefined : "icon2"} />}
           </div>
           {floats && (
             <span
@@ -1376,7 +1451,7 @@ function Body({ item, p, tabScroll, menuShown }: { item: Item; p: Palette; tabSc
       return (
         <div style={{ position: "relative", height: "100%" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "0 12px 0 16px", height: "100%" }}>
-            {item.icon && <Icon name={item.icon} size={24} color={p.onSurfaceVariant} />}
+            {item.icon && <Icon name={item.icon} size={24} color={p.onSurfaceVariant} slot="icon" />}
             <span style={{ flex: 1, minWidth: 0, fontSize: 16, color: value ? p.onSurface : p.onSurfaceVariant, paddingTop: value && filled ? 16 : 0, ...ellipsis }}>
               {value ?? item.label}
             </span>
@@ -1573,7 +1648,9 @@ function Body({ item, p, tabScroll, menuShown }: { item: Item; p: Palette; tabSc
             return <div key={i} className="m3-rail-geometry" style={{ position: "absolute", left: rail.inset, top: rail.top + i * (rail.itemHeight + rail.gap), width: rail.width - rail.inset * 2, height: rail.itemHeight }}>
               <div className="m3-rail-geometry" style={{ position: "absolute", left: expanded ? 0 : 8, top: 0, width: expanded ? rail.width - rail.inset * 2 : 56, height: expanded ? 56 : 32, borderRadius: expanded ? 28 : 16, background: on ? p.secondaryContainer : "transparent" }} />
               <div className="m3-rail-geometry" style={{ position: "absolute", left: 0, top: 0, width: 24, height: 24, transform: `translate(${expanded ? 16 : 24}px, ${expanded ? 16 : 4}px)`, color: on ? p.onSecondaryContainer : p.onSurfaceVariant }}>
-                {tab.icon && <Icon name={tab.icon} size={24} fill={on} />}
+                {tab.icon && (
+                  <Icon name={tab.icon} size={24} fill={on} slot={`tab:${i}`} />
+                )}
               </div>
               {tab.label.trim() && <span className="m3-rail-geometry" style={{ position: "absolute", left: expanded ? 48 : 0, top: expanded ? 18 : 36, width: expanded ? rail.width - 88 : 72, textAlign: expanded ? "left" : "center", fontSize: expanded ? 14 : 12, lineHeight: "20px", fontWeight: on ? w(600, 700) : w(400, 500), color: on ? railSelectedLabelColor(p, expanded) : p.onSurfaceVariant, ...ellipsis }}>{tab.label}</span>}
             </div>;
@@ -1621,7 +1698,9 @@ function Body({ item, p, tabScroll, menuShown }: { item: Item; p: Palette; tabSc
                     transition: "background 160ms, color 160ms",
                   }}
                 >
-                  {t.icon && <Icon name={t.icon} size={22} fill={on} />}
+                  {t.icon && (
+                    <Icon name={t.icon} size={22} fill={on} slot={`tab:${i}`} />
+                  )}
                 </div>
                 {withLabel && (
                   <span
@@ -1684,7 +1763,9 @@ function Body({ item, p, tabScroll, menuShown }: { item: Item; p: Palette; tabSc
                     transition: "background 160ms, color 160ms",
                   }}
                 >
-                  {t.icon && <Icon name={t.icon} size={22} fill={on} />}
+                  {t.icon && (
+                    <Icon name={t.icon} size={22} fill={on} slot={`tab:${i}`} />
+                  )}
                 </div>
                 {withLabel && (
                   <span
@@ -1753,7 +1834,7 @@ function Body({ item, p, tabScroll, menuShown }: { item: Item; p: Palette; tabSc
                 flex: "0 0 auto",
               }}
             >
-              {tab.icon && <Icon name={tab.icon} size={24} />}
+              {tab.icon && <Icon name={tab.icon} size={24} slot={`tab:${i}`} />}
             </span>
           ))}
         </div>
@@ -1790,7 +1871,7 @@ function Body({ item, p, tabScroll, menuShown }: { item: Item; p: Palette; tabSc
                 {on && look === "pill" && <span style={{ position: "absolute", inset: "6px 4px", borderRadius: 999, background: p.secondaryContainer }} />}
                 {tab.icon && (
                   <span style={{ position: "relative", display: "flex", marginBottom: look === "pill" ? 0 : 2 }}>
-                    <Icon name={tab.icon} size={24} color={on ? (look === "pill" ? p.onSecondaryContainer : p.primary) : p.onSurfaceVariant} fill={on} />
+                    <Icon name={tab.icon} size={24} color={on ? (look === "pill" ? p.onSecondaryContainer : p.primary) : p.onSurfaceVariant} fill={on} slot={`tab:${i}`} />
                   </span>
                 )}
                 <span
@@ -1916,13 +1997,13 @@ function kindBoxStyle(item: Item, p: Palette): React.CSSProperties {
     case "topAppBar":
     case "bottomNav":
     case "navRail":
-      return { background: p.surfaceContainer, border: "none", color: p.onSurface };
+      return { background: p[item.fill ?? "surfaceContainer"], border: "none", color: onToken(item.fill ?? "surfaceContainer", p) };
     case "toolbar":
       return item.variant === "filled"
         ? { background: p.primaryContainer, border: "none", color: p.onPrimaryContainer }
         : { background: p.surfaceContainer, border: "none", color: p.onSurfaceVariant };
     case "tabs":
-      return { background: p.surface, border: "none", color: p.onSurface };
+      return { background: p[item.fill ?? "surface"], border: "none", color: onToken(item.fill ?? "surface", p) };
     case "searchBar":
       return item.variant === "outlined"
         ? { background: p.surface, border: `1px solid ${p.outline}`, color: p.onSurface }

@@ -49,6 +49,7 @@ import {
   progressThickness,
   progressTypePatch,
   setIconSlot,
+  STEPPER_MAX,
   sizeOf,
   TIME_HORIZONTAL_W,
   timeInlineOf,
@@ -60,7 +61,7 @@ import { CardStage } from "./CardStage";
 import { arcPath, wavePath } from "./Loading";
 import { Icon } from "./M3Node";
 import { AiHooks } from "./Inspector";
-import { AlignBox, CornerRows, EdgeCornerRows, EffectRows, StateRows, EntryList, FillRun, IconRow, IconStrip, ListStyleRun, NoTriggerNote, NoteSection, PartHeader, PartTabs, PlaceFn, StyleRun, Tab, TriggerSection, WidthRows, PercentRow, hasTrigger } from "./PartPanel";
+import { AlignBox, BadgeSection, CornerRows, EdgeCornerRows, EffectRows, StateRows, EntryList, FillRun, IconRow, IconStrip, ListStyleRun, NoTriggerNote, NoteSection, PartHeader, PartTabs, PlaceFn, StyleRun, Tab, TriggerSection, WidthRows, PercentRow, hasTrigger } from "./PartPanel";
 import { t, useLang } from "@/lib/i18n";
 
 /* One panel for every part that is not a button. It wears the button's chrome -- the title row,
@@ -428,11 +429,11 @@ export function PartInspector({
   const kind = item.kind;
   /* a list item's trailing end may hold a switch instead of an icon: the picker offers the switch
    * off and on beside "no icon", and the cell shows whichever the part wears */
-  const trailing = kind === "listItem" && item.switch ? (item.checked ? "toggle_on" : "toggle_off") : (item.icon2 ?? null);
+  const trailing = kind === "listItem" && item.stepper ? "exposure" : kind === "listItem" && item.switch ? (item.checked ? "toggle_on" : "toggle_off") : (item.icon2 ?? null);
   const iconSlots = [
     { key: "icon", value: item.icon, title: t(spec.hasIcon && (kind === "listItem" || kind === "topAppBar" || kind === "searchBar" || kind === "textField") ? "leading" : "icon", lang) },
     ...(kind === "listItem" || kind === "topAppBar" || kind === "searchBar" || kind === "textField"
-      ? [{ key: "icon2", value: trailing, title: t("trailing", lang), extras: kind === "listItem" ? [{ icon: "toggle_off", title: t("switchOff", lang) }, { icon: "toggle_on", title: t("switchOn", lang) }] : undefined }]
+      ? [{ key: "icon2", value: trailing, title: t("trailing", lang), extras: kind === "listItem" ? [{ icon: "toggle_off", title: t("switchOff", lang) }, { icon: "toggle_on", title: t("switchOn", lang) }, { icon: "exposure", title: t("stepper", lang) }] : undefined }]
       : []),
     ...(kind === "topAppBar"
       ? [
@@ -443,11 +444,15 @@ export function PartInspector({
   ];
   const pickIcon = (key: string, icon: string | null) => {
     if (kind === "listItem" && key === "icon2") {
-      if (icon === "toggle_on" || icon === "toggle_off") {
-        onChange({ switch: true, checked: icon === "toggle_on", icon2: undefined });
+      if (icon === "exposure") {
+        onChange({ stepper: true, count: item.count ?? 1, switch: undefined, icon2: undefined });
         return;
       }
-      onChange({ ...setIconSlot(item, key, icon), switch: undefined });
+      if (icon === "toggle_on" || icon === "toggle_off") {
+        onChange({ switch: true, checked: icon === "toggle_on", icon2: undefined, stepper: undefined });
+        return;
+      }
+      onChange({ ...setIconSlot(item, key, icon), switch: undefined, stepper: undefined });
       return;
     }
     onChange(setIconSlot(item, key, icon));
@@ -486,9 +491,13 @@ export function PartInspector({
               <Field value={item.label} onChange={(label) => onChange({ label })} placeholder={t(kind === "searchBar" ? "placeholder" : kind === "topAppBar" ? "title" : "label", lang)} p={p} />
             </IconRow>
             {spec.hasSupporting && <Field value={item.supporting ?? ""} onChange={(supporting) => onChange({ supporting })} placeholder={t("supporting", lang)} p={p} />}
+            {kind === "listItem" && item.stepper && (
+              <Slider icon="exposure" title={t("quantity", lang)} value={item.count ?? 1} min={0} max={STEPPER_MAX} step={1} onChange={(count) => onChange({ count })} p={p} />
+            )}
           </div>
         </Section>
       )}
+      <BadgeSection item={item} onChange={onChange} p={p} />
       {(kind === "dialog" || isField(kind)) && (
         <Section id="part-text" icon="short_text" title={t("text", lang)} p={p}>
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -706,6 +715,12 @@ export function PartInspector({
           <FillRun value={item.fill ?? "surfaceContainerLow"} onChange={(fill) => onChange({ fill })} p={p} />
         </Section>
       )}
+      {(kind === "topAppBar" || kind === "bottomNav" || kind === "navRail") && (
+        /* a bar's background is the theme role it is painted in, surfaceContainer until one is picked */
+        <Section id="part-style" icon="palette" title={t("style", lang)} p={p}>
+          <FillRun value={item.fill ?? "surfaceContainer"} onChange={(fill) => onChange({ fill })} p={p} />
+        </Section>
+      )}
 
       {/* ---------- state ---------- */}
       {kind === "navRail" && (
@@ -757,6 +772,7 @@ export function PartInspector({
             label={t("style", lang)}
             tight
           />
+          <FillRun value={item.fill ?? "surface"} onChange={(fill) => onChange({ fill })} p={p} />
         </Section>
       )}
       {(kind === "bottomNav" || kind === "tabs") &&

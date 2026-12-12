@@ -643,3 +643,13 @@ describe("runs the editor makes", () => {
     expect(prompt).toContain('a chip group: "All", "Upcoming" (selected), "Past"');
   });
 });
+
+describe("bar fill", () => {
+  it("names a top bar's chosen background", () => {
+    setGlobalLang("en");
+    const doc = fixture();
+    doc.groups[0].items[0] = { ...doc.groups[0].items[0], fill: "primaryContainer" };
+    expect(buildPrompt(doc, {}, undefined, "en")).toContain("on primaryContainer");
+    expect(build("en")).not.toContain("on primaryContainer");
+  });
+});
